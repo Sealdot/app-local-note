@@ -6,7 +6,7 @@
 
 ## 下载与项目状态
 
-下载 [v0.2.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.2.0/LocalNote-macOS.zip)。[版本说明与 SHA-256 校验文件](https://github.com/Sealdot/app-local-note/releases/tag/v0.2.0)。
+下载 [v0.2.1 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.2.1/LocalNote-macOS.zip)。[版本说明与 SHA-256 校验文件](https://github.com/Sealdot/app-local-note/releases/tag/v0.2.1)。
 
 > **早期 MVP · 中文界面为主 · 临时签名，未经 Apple 公证。** macOS 可能阻止首次打开。请先阅读[安装要求与首次打开说明](docs/installation.md#安装)。
 

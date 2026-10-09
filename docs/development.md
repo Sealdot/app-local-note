@@ -36,9 +36,13 @@ alternate route was not exercised during the README review.
 ./scripts/verify.sh
 ```
 
-> Before running `performance-smoke.sh`, save your records and quit all Local
-> Note instances. The script selects and terminates processes by name and may
-> affect an instance you use for daily work.
+`performance-smoke.sh` runs the existing performance fixtures and launches the
+packaged binary through `smoke-app-isolated.sh`. It uses a temporary home/data
+directory, blocks network and Keychain services, denies access to the real
+Local Note data/preferences, and terminates only its own child PID. Evidence
+and logs remain in ignored `build/isolated-launch.*` directories. On macOS
+it requires `sandbox-exec`; it fails rather than launching without isolation.
+The same smoke helper accepts an extracted Release `.app` path.
 
 ```sh
 ./scripts/performance-smoke.sh
@@ -50,6 +54,13 @@ and scans for credential patterns. The performance smoke run is required for
 contributions by [CONTRIBUTING.md](../CONTRIBUTING.md); historical measurements
 in [performance.md](performance.md) are not current-version benchmarks or
 cross-device guarantees.
+
+## v0.2.1 patch release
+
+Version 0.2.1 / build 3 contains the accepted trailing-newline paste and
+cross-row Delete fixes. See [patch notes and validation scope](releases/v0.2.1.md)
+and the existing [owner acceptance record](test-plan.md). Distribution remains
+ad-hoc signed and not Apple notarized. The snapshot below is historical.
 
 ## Release state checked on 2026-09-28
 

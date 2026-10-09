@@ -249,6 +249,13 @@ final class AppModel: ObservableObject {
         mutate { OutlineEditor.delete(in: &$0, id: id) }
     }
 
+    @discardableResult
+    func deleteSelectedText(ranges: [UUID: NSRange]) -> Bool {
+        let previous = document
+        mutate { OutlineEditor.deleteSelectedText(in: &$0, ranges: ranges) }
+        return document != previous
+    }
+
     func changeKind(id: UUID, kind: OutlineItemKind) {
         mutate { OutlineEditor.changeKind(in: &$0, id: id, kind: kind) }
     }

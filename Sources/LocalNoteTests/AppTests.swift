@@ -256,12 +256,14 @@ func appTests() -> [TestCase] {
             )
             try expect(reverse.text(in: items) == forward.text(in: items), "reverse drag should copy document order")
         },
-        TestCase("mouse drag across outline fields copies multiple lines") {
+        TestCase("mouse drag across outline fields copies and deletes only the selected rows") {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let pasteboard = NSPasteboard.general
             let pasteboardItems = pasteboardSnapshot(pasteboard)
             defer { restorePasteboard(pasteboardItems, to: pasteboard) }
+            let beforeID = try fixture.model.addItem().unwrap("unselected preceding row should be added")
+            fixture.model.updateText(id: beforeID, text: "untouched before")
             let firstID = try fixture.model.addItem().unwrap("first row should be added")
             fixture.model.updateText(id: firstID, text: "first")
             let secondID = try fixture.model.addPeer(after: firstID).unwrap("second row should be added")
@@ -272,9 +274,13 @@ func appTests() -> [TestCase] {
             fixture.model.updateText(id: thirdID, text: "third")
             fixture.model.changeKind(id: thirdID, kind: .checkbox)
             fixture.model.outdent(id: thirdID)
+            let afterID = try fixture.model.addItem().unwrap("unselected following row should be added")
+            fixture.model.updateText(id: afterID, text: "untouched after")
+            let originalItems = fixture.model.document.items
 
             let controller = NSHostingController(rootView: ContentView(model: fixture.model))
             let window = NSWindow(contentViewController: controller)
+            defer { window.close() }
             window.setContentSize(NSSize(width: 440, height: 560))
             window.makeKeyAndOrderFront(nil)
             RunLoop.current.run(until: Date().addingTimeInterval(0.2))
@@ -332,7 +338,108 @@ func appTests() -> [TestCase] {
                     && copiedItems.map(\.depth) == [0, 1, 0],
                 "cross-row copy should retain row kinds and hierarchy"
             )
+            let editor = try (firstField.currentEditor() as? NSTextView).unwrap("drag anchor editor should be active")
+            try sendKey(keyCode: 51, characters: "\u{7f}", to: editor, window: window)
+            let untouched = originalItems.filter { $0.id == beforeID || $0.id == afterID }
+            try expect(
+                waitUntil { fixture.model.document.items == untouched },
+                "Delete must remove all mouse-selected rows and preserve both unselected neighbors"
+            )
+            try expect(fixture.model.undo(), "the cross-row deletion should be undoable")
+            try expect(fixture.model.document.items == originalItems, "one undo must restore text, IDs, and hierarchy")
             window.close()
+        },
+        TestCase("partial mouse selection deletion updates the live editor before further typing") {
+            let fixture = try appFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let firstID = try fixture.model.addItem().unwrap("first row should be added")
+            fixture.model.updateText(id: firstID, text: "first")
+            let middleID = try fixture.model.addItem().unwrap("middle row should be added")
+            fixture.model.updateText(id: middleID, text: "middle")
+            let lastID = try fixture.model.addItem().unwrap("last row should be added")
+            fixture.model.updateText(id: lastID, text: "third")
+            let controller = NSHostingController(rootView: ContentView(model: fixture.model))
+            let window = NSWindow(contentViewController: controller)
+            defer { window.close() }
+            window.setContentSize(NSSize(width: 440, height: 560))
+            window.makeKeyAndOrderFront(nil)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            controller.view.layoutSubtreeIfNeeded()
+            let fields = allTextFields(in: controller.view)
+            let firstField = try fields.first(where: { $0.identifier?.rawValue == firstID.uuidString })
+                .unwrap("first field should render")
+            let lastField = try fields.first(where: { $0.identifier?.rawValue == lastID.uuidString })
+                .unwrap("last field should render")
+            func point(in field: NSTextField, at offset: Int) throws -> NSPoint {
+                try expect(window.makeFirstResponder(field), "endpoint field should accept focus")
+                let editor = try (field.currentEditor() as? NSTextView).unwrap("endpoint editor should be active")
+                let rect = editor.firstRect(forCharacterRange: NSRange(location: offset, length: 0), actualRange: nil)
+                return window.convertPoint(fromScreen: NSPoint(x: rect.minX, y: rect.midY))
+            }
+            let end = try point(in: lastField, at: 3)
+            let start = try point(in: firstField, at: 2)
+            func event(_ type: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+                try NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+                    .unwrap("mouse event should be created")
+            }
+            NSApplication.shared.postEvent(try event(.leftMouseDragged, at: end), atStart: false)
+            NSApplication.shared.postEvent(try event(.leftMouseUp, at: end), atStart: false)
+            firstField.mouseDown(with: try event(.leftMouseDown, at: start))
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            let editor = try (firstField.currentEditor() as? NSTextView).unwrap("drag editor should remain active")
+            try sendKey(keyCode: 51, characters: "\u{7f}", to: editor, window: window)
+            try expect(waitUntil { fixture.model.document.items.map(\.text) == ["fi", "rd"] }, "partial endpoints should be retained")
+            try expect(waitUntil { firstField.currentEditor() === editor && editor.string == "fi" }, "the active editor must show the remaining prefix")
+            try expect(editor.selectedRange() == NSRange(location: 2, length: 0), "the caret should stay at the deletion boundary")
+            editor.insertText("!", replacementRange: editor.selectedRange())
+            try expect(waitUntil { fixture.model.document.items.map(\.text) == ["fi!", "rd"] }, "further typing must not resurrect deleted text")
+        },
+        TestCase("Shift-Down selection supports forward Delete and one Command-Z restores it") {
+            let fixture = try appFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let beforeID = try fixture.model.addItem().unwrap("preceding row should be added")
+            fixture.model.updateText(id: beforeID, text: "keep before")
+            let firstID = try fixture.model.addItem().unwrap("first selected row should be added")
+            fixture.model.updateText(id: firstID, text: "delete first")
+            let secondID = try fixture.model.addItem().unwrap("second selected row should be added")
+            fixture.model.updateText(id: secondID, text: "delete second")
+            let afterID = try fixture.model.addItem().unwrap("following row should be added")
+            fixture.model.updateText(id: afterID, text: "keep after")
+            let original = fixture.model.document.items
+            let controller = NSHostingController(rootView: ContentView(model: fixture.model))
+            let window = NSWindow(contentViewController: controller)
+            defer { window.close() }
+            window.setContentSize(NSSize(width: 440, height: 560))
+            window.makeKeyAndOrderFront(nil)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            controller.view.layoutSubtreeIfNeeded()
+            let fields = allTextFields(in: controller.view)
+            let firstField = try fields.first(where: { $0.identifier?.rawValue == firstID.uuidString })
+                .unwrap("first selected field should render")
+            let secondField = try fields.first(where: { $0.identifier?.rawValue == secondID.uuidString })
+                .unwrap("second selected field should render")
+            let afterField = try fields.first(where: { $0.identifier?.rawValue == afterID.uuidString })
+                .unwrap("following field should render")
+            try expect(window.makeFirstResponder(firstField), "first selected field should accept focus")
+            let firstEditor = try (firstField.currentEditor() as? NSTextView).unwrap("first editor should be active")
+            try sendKey(keyCode: 125, characters: "\u{f701}", modifiers: [.shift], to: firstEditor, window: window)
+            try expect(waitUntil { secondField.currentEditor() != nil }, "selection endpoint should receive focus")
+            let secondEditor = try (secondField.currentEditor() as? NSTextView).unwrap("second editor should be active")
+            try sendKey(keyCode: 117, characters: "\u{f728}", to: secondEditor, window: window)
+            let untouched = original.filter { $0.id == beforeID || $0.id == afterID }
+            try expect(waitUntil { fixture.model.document.items == untouched }, "forward Delete should remove selected rows only")
+            try expect(waitUntil { afterField.currentEditor() != nil }, "deletion should leave an editable surviving row focused")
+            let menu = ApplicationMenu.make()
+            NSApplication.shared.mainMenu = menu
+            let undoItem = try menu.items.compactMap(\.submenu).flatMap(\.items)
+                .first(where: { $0.title == "撤销" }).unwrap("undo menu item should exist")
+            try expect(
+                NSApplication.shared.sendAction(undoItem.action!, to: undoItem.target, from: undoItem),
+                "Command-Z action should reach the surviving editor"
+            )
+            try expect(waitUntil { fixture.model.document.items == original }, "one undo must restore the whole selection")
         },
         TestCase("Command-V reaches a real SwiftUI outline field") {
             let fixture = try appFixture()
@@ -374,6 +481,53 @@ func appTests() -> [TestCase] {
                 "paste should update the AppModel binding (editor='\(editorValue)', field='\(field.stringValue)', model='\(modelValue)')"
             )
             window.close()
+        },
+        TestCase("single-line paste ignores trailing line endings and keeps the caret after the text") {
+            let pasteboard = NSPasteboard.general
+            let pasteboardItems = pasteboardSnapshot(pasteboard)
+            defer { restorePasteboard(pasteboardItems, to: pasteboard) }
+            let text = "验收01 准备周会"
+            for ending in ["", "\n", "\r\n"] {
+                let fixture = try appFixture()
+                defer { try? FileManager.default.removeItem(at: fixture.root) }
+                let targetID = try fixture.model.addItem().unwrap("target row should be added")
+                let controller = NSHostingController(rootView: ContentView(model: fixture.model))
+                let window = NSWindow(contentViewController: controller)
+                defer { window.close() }
+                window.setContentSize(NSSize(width: 440, height: 560))
+                window.makeKeyAndOrderFront(nil)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+                controller.view.layoutSubtreeIfNeeded()
+                let field = try allTextFields(in: controller.view)
+                    .first(where: { $0.identifier?.rawValue == targetID.uuidString })
+                    .unwrap("target field should be rendered")
+                try expect(window.makeFirstResponder(field), "target field should accept focus")
+                field.selectText(nil)
+                let editor = try (field.currentEditor() as? NSTextView).unwrap("field editor should be active")
+                pasteboard.clearContents()
+                pasteboard.setString(text + ending, forType: .string)
+                let menu = ApplicationMenu.make()
+                NSApplication.shared.mainMenu = menu
+                let pasteItem = try menu.items.compactMap(\.submenu)
+                    .flatMap(\.items)
+                    .first(where: { $0.keyEquivalent == "v" })
+                    .unwrap("paste menu item should exist")
+                try expect(
+                    NSApplication.shared.sendAction(pasteItem.action!, to: pasteItem.target, from: pasteItem),
+                    "paste action should reach the field editor"
+                )
+                try expect(
+                    waitUntil { fixture.model.document.items.first?.text == text },
+                    "pasting a task must not store a trailing line ending (ending=\(ending.debugDescription))"
+                )
+                try expect(fixture.model.document.items.count == 1, "paste must not create an extra task")
+                try expect(field.currentEditor() === editor, "paste must preserve editing focus")
+                try expect(editor.string == text, "the editor must match the stored text")
+                try expect(
+                    editor.selectedRange() == NSRange(location: text.utf16.count, length: 0),
+                    "the caret must stay immediately after the pasted text"
+                )
+            }
         },
         TestCase("structured paste preserves outline styles and hierarchy") {
             let fixture = try appFixture()

@@ -367,6 +367,44 @@ public enum OutlineEditor {
         synchronizeParentCompletions(in: &document, parentIDs: parentIDs, now: now)
     }
 
+    /// Deletes exactly the selected text. Fully selected rows are removed;
+    /// unselected descendants survive with their deleted ancestors outdented.
+    public static func deleteSelectedText(
+        in document: inout DayDocument,
+        ranges: [UUID: NSRange],
+        now: Date = Date()
+    ) {
+        let parentIDs = document.items.indices.flatMap { index -> [UUID] in
+            guard ranges[document.items[index].id] != nil else { return [] }
+            return checkboxAncestorIDs(in: document.items, ofItemAt: index)
+        }
+        var retainedItems: [OutlineItem] = []
+        var removedAncestorDepths: [Int] = []
+        for original in document.items {
+            while let depth = removedAncestorDepths.last, depth >= original.depth {
+                removedAncestorDepths.removeLast()
+            }
+            var item = original
+            if let range = ranges[item.id] {
+                let text = item.text as NSString
+                let location = min(max(0, range.location), text.length)
+                let length = min(max(0, range.length), text.length - location)
+                if location == 0, length == text.length {
+                    removedAncestorDepths.append(original.depth)
+                    continue
+                }
+                item.text = text.replacingCharacters(in: NSRange(location: location, length: length), with: "")
+            }
+            item.depth = max(0, original.depth - removedAncestorDepths.count)
+            if item != original { item.updatedAt = now }
+            retainedItems.append(item)
+        }
+        guard retainedItems != document.items else { return }
+        document.items = retainedItems
+        document.updatedAt = now
+        synchronizeParentCompletions(in: &document, parentIDs: parentIDs, now: now)
+    }
+
     /// Keeps checkbox parents derived from the completion state of their
     /// descendants. A parent with no descendants remains manually controlled.
     private static func synchronizeParentCompletions(

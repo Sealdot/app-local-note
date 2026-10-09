@@ -361,6 +361,7 @@ struct ContentView: View {
                     onClearTextSelection: clearSelections,
                     onDragTextSelection: updateTextSelection,
                     onCopySelection: copySelection,
+                    onDeleteSelection: deleteSelection,
                     onPasteItems: { items, selection in
                         paste(items: items, replacing: item.id, selection: selection)
                     },
@@ -533,6 +534,35 @@ struct ContentView: View {
         }
         guard let value = value, let items = items else { return false }
         return OutlineClipboard.write(items: items, plainText: value, to: .general)
+    }
+
+    private func deleteSelection() -> Bool {
+        let items = model.document.items
+        var ranges: [UUID: NSRange] = [:]
+        if let textSelection = textSelection {
+            for item in items {
+                if let range = textSelection.range(for: item, in: items) {
+                    ranges[item.id] = range
+                }
+            }
+        } else {
+            let ids = selectedItemIDs
+            for item in items where ids.contains(item.id) {
+                ranges[item.id] = NSRange(location: 0, length: item.text.utf16.count)
+            }
+        }
+        guard ranges.count > 1,
+              let firstIndex = items.firstIndex(where: { ranges[$0.id] != nil }) else { return false }
+        clearSelections()
+        guard model.deleteSelectedText(ranges: ranges) else { return false }
+        let remaining = model.document.items
+        if !remaining.isEmpty {
+            let target = remaining[min(firstIndex, remaining.count - 1)]
+            requestFocus(itemID: target.id, caretOffset: ranges[target.id]?.location ?? 0)
+        } else {
+            focusRequest = nil
+        }
+        return true
     }
 
     private func paste(items: [OutlineItem], replacing itemID: UUID, selection: NSRange) -> Bool {
@@ -1036,6 +1066,7 @@ private struct OutlineEditorField: NSViewRepresentable {
     let onClearTextSelection: () -> Void
     let onDragTextSelection: (_ anchor: OutlineTextPosition, _ extent: OutlineTextPosition) -> Void
     let onCopySelection: (NSRange?) -> Bool
+    let onDeleteSelection: () -> Bool
     let onPasteItems: (_ items: [OutlineItem], _ selection: NSRange) -> Bool
     let onTextChange: () -> Void
     let onBeginEditing: () -> Void
@@ -1146,13 +1177,19 @@ private struct OutlineEditorField: NSViewRepresentable {
             case #selector(NSResponder.moveDownAndModifySelection(_:)) where !textView.hasMarkedText():
                 parent.onExtendSelection(1)
                 return true
-            case #selector(NSResponder.deleteBackward(_:)) where textView.string.isEmpty:
-                if parent.kind == .numbered || parent.kind == .bullet {
-                    DispatchQueue.main.async { self.parent.onExitStructuredItem() }
-                } else {
-                    DispatchQueue.main.async { self.parent.onDeleteEmpty() }
+            case #selector(NSResponder.deleteBackward(_:)) where !textView.hasMarkedText():
+                if deleteSelection(in: control, editor: textView) { return true }
+                if textView.string.isEmpty {
+                    if parent.kind == .numbered || parent.kind == .bullet {
+                        DispatchQueue.main.async { self.parent.onExitStructuredItem() }
+                    } else {
+                        DispatchQueue.main.async { self.parent.onDeleteEmpty() }
+                    }
+                    return true
                 }
-                return true
+                return false
+            case #selector(NSResponder.deleteForward(_:)) where !textView.hasMarkedText():
+                return deleteSelection(in: control, editor: textView)
             case #selector(NSResponder.insertNewline(_:)):
                 let selection = textView.selectedRange()
                 DispatchQueue.main.async { self.parent.onCommit(selection) }
@@ -1166,6 +1203,19 @@ private struct OutlineEditorField: NSViewRepresentable {
             default:
                 return false
             }
+        }
+
+        private func deleteSelection(in control: NSControl, editor: NSTextView) -> Bool {
+            let caretOffset = editor.selectedRange().location
+            guard parent.onDeleteSelection() else { return false }
+            if let field = control as? OutlineTextField, field.currentEditor() === editor {
+                let text = parent.text
+                field.stringValue = text
+                editor.string = text
+                editor.setSelectedRange(NSRange(location: min(caretOffset, text.utf16.count), length: 0))
+                field.invalidateWrappingHeight()
+            }
+            return true
         }
     }
 }
@@ -1580,12 +1630,22 @@ private final class OutlineTextField: NSTextField {
     }
 
     @objc func pasteLocalNote(_ sender: Any?) {
+        guard let editor = currentEditor() as? NSTextView else { return }
         if let items = OutlineClipboard.read(from: .general),
-           let editor = currentEditor() as? NSTextView,
            onPasteItems?(items, editor.selectedRange()) == true {
             return
         }
-        (currentEditor() as? NSTextView)?.paste(sender)
+        if let plainText = NSPasteboard.general.string(forType: .string),
+           plainText.last?.isNewline == true {
+            // Copying a single task from another app can include its paragraph
+            // ending. Do not turn that ending into an invisible second line.
+            let text = String(plainText.reversed().drop(while: { $0.isNewline }).reversed())
+            if !text.isEmpty, !text.contains(where: { $0.isNewline }) {
+                editor.insertText(text, replacementRange: editor.selectedRange())
+                return
+            }
+        }
+        editor.paste(sender)
     }
 
     @objc func undoLocalNote(_ sender: Any?) {

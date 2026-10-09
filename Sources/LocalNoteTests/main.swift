@@ -160,6 +160,35 @@ let tests: [TestCase] = [
             "removing a batch strike should leave unselected rows unchanged"
         )
     },
+    TestCase("cross-row deletion preserves partial UTF-16 endpoints") {
+        let first = OutlineItem(text: "甲😀乙")
+        let middle = OutlineItem(text: "selected middle")
+        let last = OutlineItem(text: "尾巴")
+        let untouched = OutlineItem(text: "untouched", checked: true)
+        var document = DayDocument(dateKey: "2026-10-09", items: [first, middle, last, untouched])
+        OutlineEditor.deleteSelectedText(in: &document, ranges: [
+            first.id: NSRange(location: 1, length: 3),
+            middle.id: NSRange(location: 0, length: middle.text.utf16.count),
+            last.id: NSRange(location: 0, length: 1)
+        ], now: fixedDate)
+        try expect(document.items.map(\.text) == ["甲", "巴", "untouched"], "only selected text should be removed")
+        try expect(document.items.map(\.id) == [first.id, last.id, untouched.id], "surviving rows must keep their identities")
+        try expect(document.items.last == untouched, "unselected content and completion state must be unchanged")
+    },
+    TestCase("deleting a selected parent preserves and outdents unselected descendants") {
+        let before = OutlineItem(text: "unrelated parent")
+        let selected = OutlineItem(text: "selected parent")
+        let child = OutlineItem(depth: 1, kind: .numbered, text: "keep child")
+        let grandchild = OutlineItem(depth: 2, kind: .numbered, text: "keep grandchild")
+        let after = OutlineItem(text: "unrelated following row")
+        var document = DayDocument(dateKey: "2026-10-09", items: [before, selected, child, grandchild, after])
+        OutlineEditor.deleteSelectedText(in: &document, ranges: [
+            selected.id: NSRange(location: 0, length: selected.text.utf16.count)
+        ], now: fixedDate)
+        try expect(document.items.map(\.id) == [before.id, child.id, grandchild.id, after.id], "unselected descendants must not be deleted")
+        try expect(document.items.map(\.depth) == [0, 0, 1, 0], "surviving children must not attach to an unrelated preceding row")
+        try expect(document.items.first == before && document.items.last == after, "unrelated rows must be unchanged")
+    },
     TestCase("all completed subtasks automatically complete their parent") {
         let parent = OutlineItem(depth: 0, kind: .checkbox, text: "事项")
         let firstChild = OutlineItem(depth: 1, kind: .numbered, text: "子任务一")
