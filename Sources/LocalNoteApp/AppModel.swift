@@ -28,13 +28,48 @@ enum AppSyncState: Equatable {
 }
 
 final class AppModel: ObservableObject {
+    private struct Configuration: Equatable {
+        let pageID: String
+        let token: String
+    }
+
+    private enum LocalState {
+        case missing, saved, dirty, saveFailed, damagedDuringEdit, unreadable
+    }
+
+    private static let seenKey = "hasSeenLocalNotePopover"
+    static let enabledPageKey = "enabledNotionPageID"
     static let tokenAccount = "notion-token"
     static let pageIDDefaultsKey = "notionPageID"
 
     @Published private(set) var document: DayDocument
     @Published private(set) var dateKey: String
-    @Published private(set) var syncState: AppSyncState
+    @Published private(set) var todayKey: String
+    private var lastOpenDay: String
+    @Published private var localState: LocalState = .missing
+    @Published private var remoteState: AppSyncState = .notConfigured
+    @Published private var enabled: Configuration?
+    private var saved: Configuration
+
+    var isReadOnly: Bool { localState == .unreadable }
+    var needsSave: Bool { localState == .dirty || saveFailed }
+    var saveFailed: Bool { localState == .saveFailed || localState == .damagedDuringEdit }
+    var damagedDuringEdit: Bool { localState == .damagedDuringEdit }
+    var syncEnabled: Bool { enabled != nil }
+    var syncPaused: Bool { !syncEnabled && !saved.pageID.isEmpty && !saved.token.isEmpty }
+    var dataDirectory: URL { snapshotStore.rootURL.deletingLastPathComponent() }
+    var syncState: AppSyncState {
+        switch localState {
+        case .unreadable: return .error("无法读取当天记录，已暂停写入和同步")
+        case .saveFailed: return .error("本地保存失败")
+        case .damagedDuringEdit: return .error("原文件无法读取，草稿未保存")
+        case .dirty: return .saving
+        case .missing, .saved: return remoteState
+        }
+    }
+
     @Published private(set) var appearance: AppearancePreferences
+    // Text fields edit drafts. Only an explicit enable action can commit network access.
     @Published var notionPageID: String
     @Published var notionToken: String
 
@@ -45,7 +80,8 @@ final class AppModel: ObservableObject {
     private let defaults: UserDefaults
     private var saveWorkItem: DispatchWorkItem?
     private var syncWorkItem: DispatchWorkItem?
-    private var syncInFlight = false
+    private var requestID: UUID?
+    private var syncInFlight: Bool { requestID != nil }
     private var syncRequestedWhileInFlight = false
     private var documentRevision: UInt64 = 0
     private var undoStack: [DayDocument] = []
@@ -72,34 +108,35 @@ final class AppModel: ObservableObject {
         networkMonitor = monitorsNetwork ? NWPathMonitor() : nil
         let key = DateKey.make(from: today)
         dateKey = key
-        document = (try? dayStore.load(dateKey: key)) ?? DayDocument(dateKey: key)
+        todayKey = key
+        lastOpenDay = key
+        document = DayDocument(dateKey: key)
         let storedPageID = defaults.string(forKey: Self.pageIDDefaultsKey) ?? ""
         let storedToken = (try? secretStore.read(account: Self.tokenAccount)) ?? ""
+        saved = Configuration(pageID: storedPageID, token: storedToken)
         notionPageID = storedPageID
         notionToken = storedToken
         appearance = AppearancePreferences(defaults: defaults)
-        syncState = storedPageID.isEmpty || storedToken.isEmpty ? .notConfigured : .idle
+        if let pageID = NotionPageID.normalize(storedPageID), !storedToken.isEmpty,
+           defaults.string(forKey: Self.enabledPageKey) == pageID {
+            enabled = Configuration(pageID: pageID, token: storedToken)
+        }
+        load(dateKey: key)
         if monitorsNetwork { startNetworkMonitor() }
     }
 
     convenience init() {
-        do {
-            try self.init(
-                dayStore: FileDayStore(),
-                snapshotStore: SyncSnapshotStore(),
-                secretStore: KeychainSecretStore(),
-                notionClient: NotionClient()
-            )
-        } catch {
-            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("LocalNote", isDirectory: true)
-            self.init(
-                dayStore: FileDayStore(rootURL: temporary.appendingPathComponent("days", isDirectory: true)),
-                snapshotStore: SyncSnapshotStore(rootURL: temporary.appendingPathComponent("sync", isDirectory: true)),
-                secretStore: KeychainSecretStore(),
-                notionClient: NotionClient()
-            )
-            syncState = .error("无法打开应用数据目录")
-        }
+        // Never redirect working notes into a temporary directory on an I/O error.
+        let manager = FileManager.default
+        let support = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? manager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+        let root = support.appendingPathComponent("LocalNote", isDirectory: true)
+        self.init(
+            dayStore: FileDayStore(rootURL: root.appendingPathComponent("days", isDirectory: true)),
+            snapshotStore: SyncSnapshotStore(rootURL: root.appendingPathComponent("sync", isDirectory: true)),
+            secretStore: KeychainSecretStore(),
+            notionClient: NotionClient()
+        )
     }
 
     deinit {
@@ -281,21 +318,79 @@ final class AppModel: ObservableObject {
         }
     }
 
+    var needsIntroduction: Bool { !defaults.bool(forKey: Self.seenKey) }
+
+    func markPopoverSeen() {
+        defaults.set(true, forKey: Self.seenKey)
+    }
+
+    func updateToday(_ now: Date = Date()) {
+        todayKey = DateKey.make(from: now)
+    }
+
+    func prepareForOpen(now: Date = Date()) {
+        updateToday(now)
+        guard todayKey != lastOpenDay, activeEditingItemID == nil, !saveFailed else { return }
+        navigate(to: todayKey)
+        if dateKey == todayKey { lastOpenDay = todayKey }
+    }
+
+    var isToday: Bool { dateKey == todayKey }
+
+    private func dateLabel(withWeekday: Bool) -> String {
+        guard let date = DateKey.date(from: dateKey) else { return dateKey }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.calendar = Calendar.current
+        let year = dateKey.prefix(4) == todayKey.prefix(4) ? "" : "yyyy年"
+        formatter.dateFormat = year + "M月d日" + (withWeekday ? " EEE" : "")
+        return formatter.string(from: date)
+    }
+
+    var heading: String { dateLabel(withWeekday: true) + (isToday ? " · 今天" : "") }
+    var emptyTitle: String {
+        if isToday { return "今天还没有记录" }
+        return dateLabel(withWeekday: false) + (dateKey < todayKey ? "没有记录" : "还没有安排")
+    }
+    var addTitle: String {
+        if isToday { return "添加第一项" }
+        return (dateKey < todayKey ? "补记 " : "安排 ") + dateLabel(withWeekday: false)
+    }
+
+    var statusLabel: String {
+        switch syncState {
+        case .notConfigured:
+            let local = localState == .saved ? "已保存在本机" : "本机模式"
+            return syncPaused ? local + " · 同步已暂停" : local
+        case .idle: return localState == .saved ? "已存本机 · 待同步" : "待同步"
+        default: return syncState.label
+        }
+    }
+
+    var canExportDay: Bool { !isReadOnly && !document.items.isEmpty }
+
+    var dayMarkdown: String? {
+        guard canExportDay else { return nil }
+        return MarkdownCodec.encode(document)
+    }
+
     func navigate(days: Int) {
-        flushSave()
         guard let next = DateKey.adding(days: days, to: dateKey) else { return }
-        load(dateKey: next)
+        navigate(to: next)
     }
 
     func navigateToToday() {
-        flushSave()
-        load(dateKey: DateKey.make(from: Date()))
+        navigate(to: todayKey)
     }
 
     func navigate(to dateKey: String) {
-        guard DateKey.isValid(dateKey), dateKey != self.dateKey else { return }
-        flushSave()
+        guard DateKey.isValid(dateKey), dateKey != self.dateKey, flushSave() else { return }
         load(dateKey: dateKey)
+    }
+
+    func retryLocalAccess() {
+        if isReadOnly { load(dateKey: dateKey) }
+        else if saveFailed && flushSave() { scheduleSync() }
     }
 
     func activitySummaries(for dateKeys: [String]) -> [String: DayActivitySummary] {
@@ -334,155 +429,208 @@ final class AppModel: ObservableObject {
         persistAppearance()
     }
 
-    @discardableResult
-    func saveSettings() -> Bool {
-        let pageIDInput = notionPageID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let tokenInput = notionToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !pageIDInput.isEmpty, NotionPageID.normalize(pageIDInput) == nil {
-            syncState = .error("Notion 页面 ID 或 URL 无效")
-            return false
-        }
-        let normalizedPageID = NotionPageID.normalize(pageIDInput) ?? ""
-        notionPageID = normalizedPageID
-        notionToken = tokenInput
-        defaults.set(normalizedPageID, forKey: Self.pageIDDefaultsKey)
-        do {
-            if tokenInput.isEmpty {
-                try secretStore.delete(account: Self.tokenAccount)
-            } else {
-                try secretStore.save(tokenInput, account: Self.tokenAccount)
-            }
-            syncState = normalizedPageID.isEmpty || tokenInput.isEmpty ? .notConfigured : .idle
-            return true
-        } catch {
-            syncState = .error("无法保存 Notion Token")
-            return false
-        }
+    var hasSettingsDraft: Bool {
+        notionPageID != saved.pageID || notionToken != saved.token
     }
 
+    func discardSettingsDraft() {
+        notionPageID = saved.pageID
+        notionToken = saved.token
+    }
+
+    func disableSync() {
+        defaults.removeObject(forKey: Self.enabledPageKey)
+        enabled = nil
+        invalidateSync()
+        discardSettingsDraft()
+    }
+
+    @discardableResult
+    func saveSettings(enableSync: Bool = false) -> Bool {
+        let page = notionPageID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = notionToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pageID = NotionPageID.normalize(page) ?? ""
+        guard page.isEmpty || !pageID.isEmpty else {
+            remoteState = .error("Notion 页面 ID 或 URL 无效")
+            return false
+        }
+        guard !enableSync || (!pageID.isEmpty && !token.isEmpty) else {
+            remoteState = .error("请填写页面和 Token")
+            return false
+        }
+        do {
+            if token.isEmpty {
+                try secretStore.delete(account: Self.tokenAccount)
+            } else {
+                try secretStore.save(token, account: Self.tokenAccount)
+            }
+        } catch {
+            remoteState = .error("无法保存 Notion Token")
+            return false
+        }
+        defaults.set(pageID, forKey: Self.pageIDDefaultsKey)
+        saved = Configuration(pageID: pageID, token: token)
+        discardSettingsDraft()
+        enabled = enableSync ? saved : nil
+        defaults.set(enabled?.pageID, forKey: Self.enabledPageKey)
+        invalidateSync()
+        return true
+    }
+
+    // All transport completions re-enter the main queue and check this request's
+    // identity. Leaving the day or changing consent invalidates even a pending GET.
+    private func invalidateSync() {
+        syncWorkItem?.cancel()
+        syncWorkItem = nil
+        requestID = nil
+        syncRequestedWhileInFlight = false
+        syncDeferredUntilEditingEnds = false
+        remoteState = syncEnabled ? .idle : .notConfigured
+    }
+
+    private struct SyncRequest {
+        let id = UUID()
+        let config: Configuration
+        let key: String
+        let revision: UInt64
+        let local: String
+        let resolution: SyncDecision?
+    }
+
+    func resolveConflictUsingNotion() { startSync(resolution: .pull) }
+    func resolveConflictUsingLocal() { startSync(resolution: .push) }
+
     func syncNow(queueIfBusy: Bool = false) {
+        startSync(queueIfBusy: queueIfBusy)
+    }
+
+    private func startSync(resolution: SyncDecision? = nil, queueIfBusy: Bool = false) {
+        guard let config = enabled, !hasSettingsDraft, !isReadOnly, !saveFailed else { return }
+        guard resolution == nil || (syncState == .conflict && activeEditingItemID == nil) else { return }
         syncWorkItem?.cancel()
         guard !syncInFlight else {
             if queueIfBusy { syncRequestedWhileInFlight = true }
             return
         }
-        let pageID = notionPageID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let token = notionToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !pageID.isEmpty, !token.isEmpty else {
-            syncState = .notConfigured
+        guard flushSave() else { return }
+        let request = SyncRequest(config: config, key: dateKey, revision: documentRevision,
+                                  local: MarkdownCodec.encode(document), resolution: resolution)
+        requestID = request.id
+        remoteState = .syncing
+        notionClient.retrievePageMarkdown(pageID: config.pageID, token: config.token) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self = self, self.requestID == request.id else { return }
+                guard self.documentRevision == request.revision, !self.hasSettingsDraft else {
+                    if self.activeEditingItemID != nil { self.syncDeferredUntilEditingEnds = true }
+                    self.finishSync(state: request.resolution == nil ? .idle : .conflict)
+                    return
+                }
+                switch result {
+                case let .failure(error): self.finishSync(state: .error(error.description))
+                case let .success(page): self.applyPage(page, for: request)
+                }
+            }
+        }
+    }
+
+    private func applyPage(_ page: String, for request: SyncRequest) {
+        let section = WorkLogMarkdown.section(in: page, dateKey: request.key)
+        let remote = canonicalMarkdown(section, dateKey: request.key)
+        let snapshot = snapshotStore.load(dateKey: request.key)
+        // A missing file can be recreated and saved offline before the first GET.
+        // Only use a baseline that belongs to this exact local file, day and page.
+        let sameTarget = snapshot?.pageID == request.config.pageID && snapshot?.dateKey == request.key
+        let sameFile = snapshot?.fileID == document.fileID
+        let base = sameTarget && sameFile ? snapshot?.baseMarkdown ?? "" : ""
+        let decision = request.resolution ?? SyncPlanner.decide(
+            base: canonicalMarkdown(base, dateKey: request.key), local: request.local, remote: remote
+        )
+        // Losing a remote section (including its heading) must never silently
+        // clear a previously synced local day. Require an explicit choice.
+        if request.resolution == nil && decision == .pull && remote.isEmpty && !request.local.isEmpty {
+            finishSync(state: .conflict)
             return
         }
-
-        flushSave()
-        syncInFlight = true
-        syncState = .syncing
-        let currentDateKey = dateKey
-        let currentDocumentRevision = documentRevision
-        let localDocument = document
-        let localMarkdown = MarkdownCodec.encode(localDocument)
-        let storedBase = snapshotStore.load(dateKey: currentDateKey)?.baseMarkdown ?? ""
-        let base = canonicalMarkdown(storedBase, dateKey: currentDateKey)
-
-        notionClient.retrievePageMarkdown(pageID: pageID, token: token) { [weak self] result in
-            guard let self = self else { return }
-            switch result {
-            case let .failure(error):
-                self.finishSync(state: .error(error.description))
-            case let .success(fullPage):
-                let remoteDay = WorkLogMarkdown.section(in: fullPage, dateKey: currentDateKey)
-                let remoteMarkdown = self.canonicalMarkdown(remoteDay, dateKey: currentDateKey)
-                let decision = SyncPlanner.decide(base: base, local: localMarkdown, remote: remoteMarkdown)
+        if activeEditingItemID != nil && (decision == .pull || request.resolution != nil) {
+            syncDeferredUntilEditingEnds = true
+            finishSync(state: request.resolution == nil ? .idle : .conflict)
+            return
+        }
+        if request.resolution != nil {
+            do {
+                try snapshotStore.backUpConflict(local: document, remoteSection: section)
+            } catch {
+                finishSync(state: .error("备份失败，未覆盖任何记录"))
+                return
+            }
+        }
+        switch decision {
+        case .noChange:
+            completeSync(request, markdown: request.local)
+        case .conflict:
+            finishSync(state: .conflict)
+        case .pull:
+            var pulled = MarkdownCodec.decode(remote, dateKey: request.key)
+            pulled.fileID = document.fileID
+            do {
+                try dayStore.save(pulled)
+                document = pulled
+                localState = .saved
+                clearHistory()
+                documentRevision &+= 1
+                completeSync(request, markdown: remote)
+            } catch {
+                finishSync(state: .error("同步内容无法保存到本地"))
+            }
+        case .push:
+            let updated = WorkLogMarkdown.replacingSection(in: page, dateKey: request.key, body: request.local)
+            notionClient.replacePageMarkdown(pageID: request.config.pageID, token: request.config.token,
+                                             markdown: updated) { [weak self] result in
                 DispatchQueue.main.async {
-                    guard self.dateKey == currentDateKey,
-                          self.documentRevision == currentDocumentRevision else {
-                        if self.activeEditingItemID != nil {
-                            self.syncDeferredUntilEditingEnds = true
-                        }
-                        self.finishSync(state: .idle)
-                        return
-                    }
-                    self.applySyncDecision(
-                        decision,
-                        pageID: pageID,
-                        token: token,
-                        dateKey: currentDateKey,
-                        localMarkdown: localMarkdown,
-                        remoteMarkdown: remoteMarkdown,
-                        fullPage: fullPage
-                    )
-                }
-            }
-        }
-    }
-
-    func resolveConflictUsingNotion() {
-        guard let context = beginConflictResolution() else { return }
-        notionClient.retrievePageMarkdown(pageID: context.pageID, token: context.token) { [weak self] result in
-            guard let self = self else { return }
-            switch result {
-            case let .failure(error):
-                self.finishSync(state: .error(error.description))
-            case let .success(fullPage):
-                let remoteDay = WorkLogMarkdown.section(in: fullPage, dateKey: context.dateKey)
-                let remoteMarkdown = self.canonicalMarkdown(remoteDay, dateKey: context.dateKey)
-                let pulled = MarkdownCodec.decode(remoteMarkdown, dateKey: context.dateKey)
-                do {
-                    try self.dayStore.save(pulled)
-                    self.persistSnapshot(dateKey: context.dateKey, markdown: remoteMarkdown)
-                    DispatchQueue.main.async {
-                        if self.dateKey == context.dateKey {
-                            self.document = pulled
-                            self.clearHistory()
-                            self.documentRevision &+= 1
-                        }
-                        self.finishSync(state: .synced)
-                    }
-                } catch {
-                    self.finishSync(state: .error("同步内容无法保存到本地"))
-                }
-            }
-        }
-    }
-
-    func resolveConflictUsingLocal() {
-        guard let context = beginConflictResolution() else { return }
-        let localMarkdown = MarkdownCodec.encode(document)
-        notionClient.retrievePageMarkdown(pageID: context.pageID, token: context.token) { [weak self] result in
-            guard let self = self else { return }
-            switch result {
-            case let .failure(error):
-                self.finishSync(state: .error(error.description))
-            case let .success(fullPage):
-                let updatedPage = WorkLogMarkdown.replacingSection(
-                    in: fullPage,
-                    dateKey: context.dateKey,
-                    body: localMarkdown
-                )
-                self.notionClient.replacePageMarkdown(
-                    pageID: context.pageID,
-                    token: context.token,
-                    markdown: updatedPage
-                ) { replaceResult in
-                    switch replaceResult {
-                    case let .failure(error):
-                        self.finishSync(state: .error(error.description))
-                    case .success:
-                        self.persistSnapshot(dateKey: context.dateKey, markdown: localMarkdown)
-                        self.finishSync(state: .synced)
+                    guard let self = self, self.requestID == request.id else { return }
+                    switch result {
+                    case let .failure(error): self.finishSync(state: .error(error.description))
+                    case .success: self.completeSync(request, markdown: request.local)
                     }
                 }
             }
         }
     }
 
-    func flushSave() {
+    private func completeSync(_ request: SyncRequest, markdown: String) {
+        do {
+            try snapshotStore.save(SyncSnapshot(dateKey: request.key, baseMarkdown: markdown,
+                                                pageID: request.config.pageID, fileID: document.fileID))
+            finishSync(state: MarkdownCodec.encode(document) == markdown ? .synced : .idle)
+        } catch {
+            finishSync(state: .error("同步快照保存失败，请检查本地空间"))
+        }
+    }
+
+    private func finishSync(state: AppSyncState) {
+        requestID = nil
+        remoteState = state
+        if syncRequestedWhileInFlight {
+            syncRequestedWhileInFlight = false
+            syncNow()
+        }
+    }
+
+    @discardableResult
+    func flushSave() -> Bool {
         saveWorkItem?.cancel()
         saveWorkItem = nil
+        guard needsSave else { return true }
         do {
             try dayStore.save(document)
-            if syncState == .saving { syncState = .idle }
+            localState = .saved
+            return true
+        } catch DayStoreError.corruptFile {
+            localState = .damagedDuringEdit
+            return false
         } catch {
-            syncState = .error("本地保存失败")
+            localState = .saveFailed
+            return false
         }
     }
 
@@ -509,6 +657,7 @@ final class AppModel: ObservableObject {
     }
 
     private func mutate(_ mutation: (inout DayDocument) -> Void) {
+        guard !isReadOnly else { return }
         var updated = document
         mutation(&updated)
         guard updated != document else { return }
@@ -535,14 +684,15 @@ final class AppModel: ObservableObject {
 
     private func scheduleSave() {
         saveWorkItem?.cancel()
-        syncState = .saving
+        if !saveFailed { localState = .dirty }
+        remoteState = syncEnabled ? .idle : .notConfigured
         let workItem = DispatchWorkItem { [weak self] in self?.flushSave() }
         saveWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: workItem)
     }
 
     private func scheduleSync() {
-        guard !notionPageID.isEmpty, !notionToken.isEmpty else { return }
+        guard syncEnabled, !isReadOnly else { return }
         syncWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in self?.syncNow(queueIfBusy: true) }
         syncWorkItem = workItem
@@ -550,107 +700,24 @@ final class AppModel: ObservableObject {
     }
 
     private func load(dateKey: String) {
+        invalidateSync()
         self.dateKey = dateKey
         documentRevision &+= 1
         activeEditingItemID = nil
         clearHistory()
         do {
-            document = try dayStore.load(dateKey: dateKey)
-            syncState = notionPageID.isEmpty || notionToken.isEmpty ? .notConfigured : .idle
+            let existing = try dayStore.loadIfPresent(dateKey: dateKey)
+            // A new identity survives the first save, navigation and restarts.
+            document = existing ?? DayDocument(dateKey: dateKey, fileID: UUID())
+            localState = existing == nil ? .missing : .saved
         } catch {
             document = DayDocument(dateKey: dateKey)
-            syncState = .error("当天记录文件损坏，已停止覆盖")
+            localState = .unreadable
         }
-    }
-
-    private func persistSnapshot(dateKey: String, markdown: String) {
-        try? snapshotStore.save(SyncSnapshot(dateKey: dateKey, baseMarkdown: markdown))
-    }
-
-    private func beginConflictResolution() -> (pageID: String, token: String, dateKey: String)? {
-        guard syncState == .conflict, !syncInFlight else { return nil }
-        let pageID = notionPageID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let token = notionToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !pageID.isEmpty, !token.isEmpty else {
-            syncState = .notConfigured
-            return nil
-        }
-        syncWorkItem?.cancel()
-        flushSave()
-        syncRequestedWhileInFlight = false
-        syncInFlight = true
-        syncState = .syncing
-        return (pageID, token, dateKey)
     }
 
     private func canonicalMarkdown(_ markdown: String, dateKey: String) -> String {
         MarkdownCodec.encode(MarkdownCodec.decode(markdown, dateKey: dateKey))
-    }
-
-    private func applySyncDecision(
-        _ decision: SyncDecision,
-        pageID: String,
-        token: String,
-        dateKey: String,
-        localMarkdown: String,
-        remoteMarkdown: String,
-        fullPage: String
-    ) {
-        switch decision {
-        case .noChange:
-            persistSnapshot(dateKey: dateKey, markdown: localMarkdown)
-            finishSync(state: .synced)
-        case .pull:
-            guard activeEditingItemID == nil else {
-                syncDeferredUntilEditingEnds = true
-                finishSync(state: .idle)
-                return
-            }
-            let pulled = MarkdownCodec.decode(remoteMarkdown, dateKey: dateKey)
-            do {
-                try dayStore.save(pulled)
-                persistSnapshot(dateKey: dateKey, markdown: remoteMarkdown)
-                document = pulled
-                clearHistory()
-                documentRevision &+= 1
-                finishSync(state: .synced)
-            } catch {
-                finishSync(state: .error("同步内容无法保存到本地"))
-            }
-        case .conflict:
-            finishSync(state: .conflict)
-        case .push:
-            let updatedPage = WorkLogMarkdown.replacingSection(
-                in: fullPage,
-                dateKey: dateKey,
-                body: localMarkdown
-            )
-            notionClient.replacePageMarkdown(
-                pageID: pageID,
-                token: token,
-                markdown: updatedPage
-            ) { [weak self] replaceResult in
-                guard let self = self else { return }
-                switch replaceResult {
-                case let .failure(error):
-                    self.finishSync(state: .error(error.description))
-                case .success:
-                    self.persistSnapshot(dateKey: dateKey, markdown: localMarkdown)
-                    self.finishSync(state: .synced)
-                }
-            }
-        }
-    }
-
-    private func finishSync(state: AppSyncState) {
-        DispatchQueue.main.async {
-            self.syncInFlight = false
-            self.syncState = state
-            if self.syncRequestedWhileInFlight {
-                self.syncRequestedWhileInFlight = false
-                self.syncNow()
-            }
-        }
     }
 
     private func persistAppearance() {

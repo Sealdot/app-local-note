@@ -19,6 +19,7 @@ private enum ReadmePreview {
         )
 
         let application = NSApplication.shared
+        application.setActivationPolicy(.prohibited)
         application.appearance = NSAppearance(named: .aqua)
 
         try render(outputDirectory: outputDirectory)
@@ -83,7 +84,8 @@ private enum ReadmePreview {
         )
         window.contentViewController = controller
         window.setContentSize(NSSize(width: 440, height: 560))
-        window.makeKeyAndOrderFront(nil)
+        window.isReleasedWhenClosed = false
+        precondition(!window.isVisible)
         RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         controller.view.layoutSubtreeIfNeeded()
 
@@ -99,7 +101,7 @@ private enum ReadmePreview {
             .appendingPathComponent("workday-light.png")
         try png.write(to: output, options: .atomic)
         print(output.path)
-        window.close()
+        precondition(!window.isVisible && !window.isKeyWindow)
     }
 
 }

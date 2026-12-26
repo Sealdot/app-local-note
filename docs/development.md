@@ -16,8 +16,7 @@ open build/LocalNote.app
 
 `package-app.sh` calls `build.sh release`, compiles arm64 and x86_64 targets,
 combines them with `lipo`, bundles resources, and ad-hoc signs the application.
-Expected output is `Packaged build/LocalNote.app`. Opening it adds a checklist
-icon to the menu bar; it does not create a Dock icon or main window.
+Expected output is `Packaged build/LocalNote.app`. The first interactive launch opens the menu bar popover. There is no Dock icon or main window.
 
 For a host-architecture debug executable:
 
@@ -35,6 +34,11 @@ alternate route was not exercised during the README review.
 ./scripts/test.sh
 ./scripts/verify.sh
 ```
+
+Use `./scripts/test.sh --background` or `./scripts/verify.sh --background` to
+exclude tests that open windows and exercise the system pasteboard. The
+default still includes those tests. The isolated launch smoke passes
+`--background` to keep the first-run popover closed.
 
 `performance-smoke.sh` runs the existing performance fixtures and launches the
 packaged binary through `smoke-app-isolated.sh`. It uses a temporary home/data
@@ -55,11 +59,17 @@ contributions by [CONTRIBUTING.md](../CONTRIBUTING.md); historical measurements
 in [performance.md](performance.md) are not current-version benchmarks or
 cross-device guarantees.
 
+## Current release
+
+[v0.3.0 / build 4](releases/v0.3.0.md) adds day-level recovery, explicit
+sync consent, clearer date navigation and Markdown export. Validate the
+downloaded archive using the [installation guide](installation.md).
+
 ## v0.2.1 patch release
 
 Version 0.2.1 / build 3 contains the accepted trailing-newline paste and
 cross-row Delete fixes. See [patch notes and validation scope](releases/v0.2.1.md)
-and the existing [owner acceptance record](test-plan.md). Distribution remains
+and the existing [historical acceptance summary](test-plan.md). Distribution remains
 ad-hoc signed and not Apple notarized. The snapshot below is historical.
 
 ## Release state checked on 2026-09-28

@@ -6,9 +6,11 @@
 
 ## Download and status
 
-Download the [v0.2.1 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.2.1/LocalNote-macOS.zip). [Release notes and SHA-256 checksum](https://github.com/Sealdot/app-local-note/releases/tag/v0.2.1).
+Download the [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.3.0/LocalNote-macOS.zip). [Release notes and SHA-256 checksum](https://github.com/Sealdot/app-local-note/releases/tag/v0.3.0).
 
 > **Early MVP · primarily Chinese UI · ad-hoc signed, not Apple notarized.** macOS may block the first launch. See [installation requirements and first launch](docs/installation.md#installation).
+
+**Upgrading to [v0.3.0](docs/releases/v0.3.0.md)?** Existing notes and settings stay in place. Notion sync pauses on upgrade from older builds. Check the page in Settings and choose **启用同步** to resume.
 
 ## See a workday
 
@@ -24,19 +26,21 @@ Download the [v0.2.1 macOS ZIP](https://github.com/Sealdot/app-local-note/releas
 
 ## First use
 
-1. Open `LocalNote.app` and click the checklist icon in the **macOS menu bar**. There is no Dock icon or main document window.
-2. Click **+**, type `准备周会` (prepare the weekly meeting), and press Return to add another task. No Notion account or token is needed.
-3. Check off the first task. Click the calendar button, then select today's date to return to its outline.
+1. Open `LocalNote.app`. The first launch shows the outline. Use the checklist in the **macOS menu bar** to reopen it.
+2. Choose **添加第一项** on an empty day or **+** to add `准备周会` (prepare the weekly meeting). Return adds another task. Tab makes it a subtask.
+3. Check the task. When the footer shows **已保存在本机**, close and reopen the popover. Your work and its completion state should still be there.
 
-**Expected result:** close and reopen the popover; today's text and checked state remain. Without Notion configured, the footer can show `未配置 Notion` or `仅本地`; the record is still saved locally. [Keyboard controls, calendar, and appearance settings](docs/user-guide.md).
+Use **回到今天** to return from another date. The gear menu opens the data folder, copies the selected day as Markdown or exports it as a `.md` file. [Keyboard controls, calendar and appearance](docs/user-guide.md).
 
-**Local privacy:** records and sync snapshots are unencrypted JSON under `~/Library/Application Support/LocalNote/`. Back them up yourself; there is no built-in backup workflow. Appearance settings stay on this Mac. The current source includes no analytics or telemetry client. [Security policy](SECURITY.md).
+**Local data and privacy**
+
+Records, sync snapshots and conflict backups are unencrypted under `~/Library/Application Support/LocalNote/`. Quit and copy this folder for a full backup. Appearance settings stay on this Mac. The app includes no analytics or telemetry client. [Security policy](SECURITY.md).
 
 ## Optional Notion sync
 
 Notion sync is an **optional, experimental integration**. Try it on a dedicated test page and keep a separate backup of any content you care about. Enter your own page ID/URL and integration token in Settings; the token is stored in macOS Keychain, and enabling sync sends page content to Notion.
 
-Remote edits need manual refresh or reopening the popover. When both sides changed, choosing a version discards the other side's changes for that day; there is no automatic merge. Sync writes replace the page's Markdown, so edits elsewhere on the page made during sync can also be overwritten. [Setup, conflict choices, and overwrite safeguards](docs/user-guide.md#optional-notion-sync).
+Use **仅保存设置** to store a configuration without connecting. Choose **启用同步** to start. Refresh or reopen the popover to fetch remote edits. On conflict, confirm which version to keep. The app first saves both versions of that day locally. Writes replace the page’s Markdown, so simultaneous edits elsewhere on the page can still be overwritten. [Setup and safeguards](docs/user-guide.md#optional-notion-sync).
 
 Local Note is an independent open-source project, unaffiliated with Notion Labs, Inc.
 

@@ -1,8 +1,6 @@
 # Design QA: checkbox parent with numbered children
 
-- Source visual truth: `/var/folders/sp/dx4qcrpj2xg3v2jf6b8yglv80000gn/T/codex-clipboard-ab9f228e-5aec-4e14-be08-d6b4a46a1d7b.png`
-- Implementation screenshot: `/Users/bozhang/Documents/ChatGPT/app-local-note/build/outline-hierarchy-preview.png`
-- Combined comparison: `/Users/bozhang/Documents/ChatGPT/app-local-note/build/hierarchy-comparison.png`
+- Reference: a generic outline with three checkbox groups. Local paths and working images are omitted.
 - State: light appearance; checkbox parent rows with numeric depth-1 children and an alphabetic depth-2 child; completed text shown with strikethrough.
 - Viewport: native macOS popover content at 440 × 560 points, captured at 2× as 880 × 1120 pixels.
 - Source dimensions: 1502 × 1390 pixels. The focused comparison uses a 930 × 1120 source crop normalized to an 880 × 1120 panel.
@@ -14,7 +12,7 @@ The source and implementation share the target information hierarchy: top-level 
 
 ## Focused region comparison evidence
 
-The combined comparison checks the `线上工单`, `客诉专项`, and `数据统计` regions at readable scale. Checkbox alignment, numeric indentation, alphabetic second-level indentation, sequence continuation, and strikethrough extent match the requested structure. A separate focused crop was unnecessary because these details are legible in the combined evidence.
+The combined comparison checks the three sample task groups at readable scale. Checkbox alignment, numeric indentation, alphabetic second-level indentation, sequence continuation, and strikethrough extent match the requested structure. A separate focused crop was unnecessary because these details are legible in the combined evidence.
 
 ## Required fidelity surfaces
 

@@ -22,7 +22,7 @@ CFFIXED_USER_HOME="$isolation/home" TMPDIR="$isolation/tmp/" \
   -D "REAL_DATA=$HOME/Library/Application Support/LocalNote" \
   -D "REAL_KEYCHAINS=$HOME/Library/Keychains" \
   -D "REAL_PREFS=$HOME/Library/Preferences/dev.sealdot.LocalNote.plist" \
-  "$app/Contents/MacOS/LocalNote" -notionPageID '' \
+  "$app/Contents/MacOS/LocalNote" --background -notionPageID '' \
   > "$isolation/stdout.log" 2> "$isolation/stderr.log" &
 pid=$!
 cleanup() {

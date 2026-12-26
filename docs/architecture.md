@@ -38,24 +38,38 @@ LocalNote/days/2026-08-13.json
 LocalNote/sync/2026-08-13.json
 ```
 
-Only the selected day is loaded. Writes use a temporary file followed by an
+Reading an existing day must succeed before it can be edited or synchronized.
+An unreadable day is distinct from a missing file. Untouched days are never
+flushed. Failed writes retain the draft and block date changes and normal quit.
+Only the selected day is retained. Writes use a temporary file followed by an
 atomic replacement. Historical growth therefore affects disk usage but not
 steady-state memory.
 
 ### Notion synchronization
 
 The MVP synchronizes one day to one configured Notion page using the enhanced
-Markdown API. A sync snapshot records the last common Markdown and its digest.
+Markdown API. Draft values never authorize a request. Enabling binds consent to the saved
+page and Keychain credential. A sync snapshot records the last common
+Markdown for that page, day and local file. A newly created local day gets a
+fresh file ID, stored in the JSON and its subsequent sync snapshot. An older
+snapshot cannot authorize an overwrite after file loss, even when the new day
+was edited offline, saved and reopened before syncing. Existing days without
+an ID remain readable. The ID is local metadata and is never sent to Notion.
 Before pushing, the coordinator fetches the remote document:
 
 1. remote equals the base: push local content;
 2. local equals the base: accept the remote content;
 3. both changed: stop and expose a conflict instead of overwriting either side.
 
-The conflict footer offers two explicit resolutions. "以 Notion 为准" fetches
-the latest remote day and replaces only the local day. "以本地为准" first
-re-fetches the full page, then replaces only the selected remote date section
-with the local day. Neither choice runs without a user click.
+A missing or empty remote section cannot silently clear nonempty local notes.
+That case requires explicit conflict resolution even when the local day matches
+the snapshot.
+
+The conflict footer asks which version to keep and confirms the date and
+direction. A fresh read is checked against the current request and document
+revision. Both the local day and the remote date section are backed up in
+`backups/conflicts/` before the resolution proceeds. Late responses cannot
+replace newer edits or act on a disabled configuration.
 
 The API write uses full-page Markdown replacement, even though the local
 decision and replacement logic operate on the selected date section. Edits to
@@ -66,7 +80,7 @@ If Notion reports a truncated Markdown response, synchronization stops before
 any PATCH. Replacing a page from a partial response could otherwise erase
 content that was not returned by the API.
 
-Automatic work is event driven: application launch, opening the popover,
+Once enabled, automatic work is event driven by application launch, opening the popover,
 local edits after a debounce, manual refresh, and network restoration. There
 is no recurring polling timer. A fully quit application synchronizes on its
 next launch.
@@ -91,7 +105,7 @@ These are engineering targets, not platform guarantees:
 
 - idle CPU: effectively zero, with no application-owned repeating timer;
 - loaded documents: one by default;
-- popover width: 420 points, virtualized scrolling for long days;
+- popover width: 440 points, virtualized scrolling for long days;
 - network payload: full page Markdown, with the selected date section replaced;
 - saves: 350 ms debounce and atomic file replacement;
 - sync: 3 second debounce and at most one in-flight request;

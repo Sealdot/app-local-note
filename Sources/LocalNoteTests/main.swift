@@ -18,11 +18,13 @@ enum TestFailure: Error, CustomStringConvertible {
 
 struct TestCase {
     let name: String
+    let needsWindow: Bool
     let isPerformance: Bool
     let body: () throws -> Void
 
-    init(_ name: String, performance: Bool = false, body: @escaping () throws -> Void) {
+    init(_ name: String, performance: Bool = false, needsWindow: Bool = false, body: @escaping () throws -> Void) {
         self.name = name
+        self.needsWindow = needsWindow
         isPerformance = performance
         self.body = body
     }
@@ -99,9 +101,9 @@ let tests: [TestCase] = [
         try expect(document.items[2].depth == 0, "peer should preserve depth")
     },
     TestCase("caret split inserts before descendants") {
-        let parent = OutlineItem(depth: 0, kind: .checkbox, text: "客诉专项", createdAt: fixedDate, updatedAt: fixedDate)
-        let child = OutlineItem(depth: 1, kind: .numbered, text: "问题查看", createdAt: fixedDate, updatedAt: fixedDate)
-        let next = OutlineItem(depth: 0, kind: .checkbox, text: "客诉梳理", createdAt: fixedDate, updatedAt: fixedDate)
+        let parent = OutlineItem(depth: 0, kind: .checkbox, text: "准备周会", createdAt: fixedDate, updatedAt: fixedDate)
+        let child = OutlineItem(depth: 1, kind: .numbered, text: "核对议程", createdAt: fixedDate, updatedAt: fixedDate)
+        let next = OutlineItem(depth: 0, kind: .checkbox, text: "整理笔记", createdAt: fixedDate, updatedAt: fixedDate)
         var document = DayDocument(dateKey: "2026-08-20", items: [parent, child, next], updatedAt: fixedDate)
         let splitID = OutlineEditor.splitItem(
             in: &document,
@@ -109,7 +111,7 @@ let tests: [TestCase] = [
             replacingUTF16Range: NSRange(location: 0, length: 0),
             now: fixedDate
         )
-        try expect(document.items.map(\.text) == ["", "客诉专项", "问题查看", "客诉梳理"], "line-start Return should split at the caret")
+        try expect(document.items.map(\.text) == ["", "准备周会", "核对议程", "整理笔记"], "line-start Return should split at the caret")
         try expect(document.items.map(\.depth) == [0, 0, 1, 0], "existing descendants should follow the moved parent text")
         try expect(document.items[1].id == splitID, "split should return the right-hand row ID")
     },
@@ -539,7 +541,8 @@ extension Optional {
 }
 
 let performanceOnly = CommandLine.arguments.contains("--performance")
-let selected = performanceOnly ? tests.filter { $0.isPerformance } : tests
+let background = CommandLine.arguments.contains("--background")
+let selected = tests.filter { (!performanceOnly || $0.isPerformance) && (!background || !$0.needsWindow) }
 var failures = 0
 let suiteStart = Date()
 

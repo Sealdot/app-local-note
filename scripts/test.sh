@@ -10,6 +10,7 @@ xcrun swiftc \
   -module-name LocalNoteTests \
   Sources/LocalNoteCore/*.swift \
   Sources/LocalNoteApp/Appearance.swift \
+  Sources/LocalNoteApp/AppDelegate.swift \
   Sources/LocalNoteApp/AppModel.swift \
   Sources/LocalNoteApp/ApplicationMenu.swift \
   Sources/LocalNoteApp/ContentView.swift \

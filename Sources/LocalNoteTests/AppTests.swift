@@ -1,5 +1,6 @@
 #if LOCAL_NOTE_DIRECT_TESTS
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import SwiftUI
 #if canImport(FoundationNetworking)
@@ -76,7 +77,8 @@ private struct AppFixture {
 private func appFixture(
     transport: HTTPTransporting = StubTransport(),
     pageID: String = "",
-    token: String = ""
+    token: String = "",
+    enabled: Bool = true
 ) throws -> AppFixture {
     let root = try temporaryDirectory()
     let dayStore = FileDayStore(rootURL: root.appendingPathComponent("days", isDirectory: true))
@@ -87,6 +89,9 @@ private func appFixture(
     let defaults = UserDefaults(suiteName: suiteName)!
     defaults.removePersistentDomain(forName: suiteName)
     if !pageID.isEmpty { defaults.set(pageID, forKey: AppModel.pageIDDefaultsKey) }
+    if enabled, let normalized = NotionPageID.normalize(pageID) {
+        defaults.set(normalized, forKey: AppModel.enabledPageKey)
+    }
     let model = AppModel(
         dayStore: dayStore,
         snapshotStore: snapshotStore,
@@ -256,7 +261,7 @@ func appTests() -> [TestCase] {
             )
             try expect(reverse.text(in: items) == forward.text(in: items), "reverse drag should copy document order")
         },
-        TestCase("mouse drag across outline fields copies and deletes only the selected rows") {
+        TestCase("mouse drag across outline fields copies and deletes only the selected rows", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let pasteboard = NSPasteboard.general
@@ -349,7 +354,7 @@ func appTests() -> [TestCase] {
             try expect(fixture.model.document.items == originalItems, "one undo must restore text, IDs, and hierarchy")
             window.close()
         },
-        TestCase("partial mouse selection deletion updates the live editor before further typing") {
+        TestCase("partial mouse selection deletion updates the live editor before further typing", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let firstID = try fixture.model.addItem().unwrap("first row should be added")
@@ -396,7 +401,7 @@ func appTests() -> [TestCase] {
             editor.insertText("!", replacementRange: editor.selectedRange())
             try expect(waitUntil { fixture.model.document.items.map(\.text) == ["fi!", "rd"] }, "further typing must not resurrect deleted text")
         },
-        TestCase("Shift-Down selection supports forward Delete and one Command-Z restores it") {
+        TestCase("Shift-Down selection supports forward Delete and one Command-Z restores it", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let beforeID = try fixture.model.addItem().unwrap("preceding row should be added")
@@ -441,7 +446,7 @@ func appTests() -> [TestCase] {
             )
             try expect(waitUntil { fixture.model.document.items == original }, "one undo must restore the whole selection")
         },
-        TestCase("Command-V reaches a real SwiftUI outline field") {
+        TestCase("Command-V reaches a real SwiftUI outline field", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let pasteboard = NSPasteboard.general
@@ -482,7 +487,7 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("single-line paste ignores trailing line endings and keeps the caret after the text") {
+        TestCase("single-line paste ignores trailing line endings and keeps the caret after the text", needsWindow: true) {
             let pasteboard = NSPasteboard.general
             let pasteboardItems = pasteboardSnapshot(pasteboard)
             defer { restorePasteboard(pasteboardItems, to: pasteboard) }
@@ -529,7 +534,7 @@ func appTests() -> [TestCase] {
                 )
             }
         },
-        TestCase("structured paste preserves outline styles and hierarchy") {
+        TestCase("structured paste preserves outline styles and hierarchy", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let pasteboard = NSPasteboard.general
@@ -599,7 +604,7 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("Command-Shift-S toggles the focused outline row") {
+        TestCase("Command-Shift-S toggles the focused outline row", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             fixture.model.addItem()
@@ -651,7 +656,7 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("dark appearance keeps active outline typing visible") {
+        TestCase("dark appearance keeps active outline typing visible", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let itemID = try fixture.model.addItem().unwrap("outline row should be added")
@@ -686,7 +691,7 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("Shift-Down selects consecutive rows for one strikethrough action") {
+        TestCase("Shift-Down selects consecutive rows for one strikethrough action", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let pasteboard = NSPasteboard.general
@@ -796,13 +801,13 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("long outline text wraps and grows without overlapping the next row") {
+        TestCase("long outline text wraps and grows without overlapping the next row", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let longID = try fixture.model.addItem().unwrap("long row should be added")
             fixture.model.updateText(
                 id: longID,
-                text: "进线中 B 端，用户存在主动挂断的情况：output 有 to_manual 但后续仍有较长的补充说明，需要完整自动换行展示"
+                text: "在阅读小组的活动结束后，整理本月的读书笔记并附上 reading_list.md 中的参考资料，还要检查这段较长文字能否在清单中完整换行展示"
             )
             let nextID = try fixture.model.addPeer(after: longID).unwrap("next row should be added")
             fixture.model.updateText(id: nextID, text: "其他事项")
@@ -864,7 +869,7 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("Up and Down move focus between outline rows") {
+        TestCase("Up and Down move focus between outline rows", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let firstID = try fixture.model.addItem().unwrap("first row should be added")
@@ -911,7 +916,7 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("save and sync status updates preserve marked text input") {
+        TestCase("save and sync status updates preserve marked text input", needsWindow: true) {
             let transport = DelayedTransport()
             let fixture = try appFixture(
                 transport: transport,
@@ -924,7 +929,7 @@ func appTests() -> [TestCase] {
             fixture.model.updateText(id: id, text: "安排")
             fixture.model.flushSave()
             let key = fixture.model.dateKey
-            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] 安排"))
+            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] 安排", pageID: fixture.model.notionPageID, fileID: fixture.model.document.fileID))
             fixture.model.syncNow()
             try expect(transport.requests.count == 1, "sync should be in flight before editing starts")
             let controller = NSHostingController(rootView: ContentView(model: fixture.model))
@@ -963,7 +968,7 @@ func appTests() -> [TestCase] {
             try expect(editor.markedRange() == composingRange, "sync status changes must preserve the composition range")
             window.close()
         },
-        TestCase("Backspace clears text before removing an empty outline row") {
+        TestCase("Backspace clears text before removing an empty outline row", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             fixture.model.addItem()
@@ -990,7 +995,7 @@ func appTests() -> [TestCase] {
             try expect(waitUntil { fixture.model.document.items.isEmpty }, "the next Backspace on the empty row should delete it")
             window.close()
         },
-        TestCase("Backspace on an empty row focuses the previous row") {
+        TestCase("Backspace on an empty row focuses the previous row", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let firstID = try fixture.model.addItem().unwrap("first row should be added")
@@ -1019,7 +1024,7 @@ func appTests() -> [TestCase] {
             try expect(previousEditor.selectedRange().location == "previous".utf16.count, "caret should move to the previous row end")
             window.close()
         },
-        TestCase("Tab and Return follow outline-editor conventions") {
+        TestCase("Tab and Return follow outline-editor conventions", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             fixture.model.addItem()
@@ -1058,7 +1063,7 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("adding an incomplete child reopens and unstrikes its completed parent") {
+        TestCase("adding an incomplete child reopens and unstrikes its completed parent", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let parentID = try fixture.model.addItem().unwrap("parent row should be added")
@@ -1118,16 +1123,16 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("Return at the caret splits a parent before its descendants") {
+        TestCase("Return at the caret splits a parent before its descendants", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let parentID = try fixture.model.addItem().unwrap("parent row should be added")
-            fixture.model.updateText(id: parentID, text: "客诉专项")
+            fixture.model.updateText(id: parentID, text: "准备周会")
             let childID = try fixture.model.addPeer(after: parentID).unwrap("child candidate should be added")
             fixture.model.indent(id: childID)
-            fixture.model.updateText(id: childID, text: "问题查看")
+            fixture.model.updateText(id: childID, text: "核对议程")
             let nextID = try fixture.model.addPeer(after: parentID).unwrap("next parent should be added")
-            fixture.model.updateText(id: nextID, text: "客诉梳理")
+            fixture.model.updateText(id: nextID, text: "整理笔记")
 
             let controller = NSHostingController(rootView: ContentView(model: fixture.model))
             let window = NSWindow(contentViewController: controller)
@@ -1145,7 +1150,7 @@ func appTests() -> [TestCase] {
             try sendKey(keyCode: 36, characters: "\r", to: editor, window: window)
             try expect(
                 waitUntil {
-                    fixture.model.document.items.map(\.text) == ["", "客诉专项", "问题查看", "客诉梳理"]
+                    fixture.model.document.items.map(\.text) == ["", "准备周会", "核对议程", "整理笔记"]
                 },
                 "Return at line start should split where the caret is instead of skipping the child subtree"
             )
@@ -1175,7 +1180,7 @@ func appTests() -> [TestCase] {
                 "Command-Z action should reach model history"
             )
             try expect(
-                waitUntil { fixture.model.document.items.map(\.text) == ["客诉专项", "问题查看", "客诉梳理"] },
+                waitUntil { fixture.model.document.items.map(\.text) == ["准备周会", "核对议程", "整理笔记"] },
                 "undo should restore the parent and remove the caret split"
             )
             let redoItem = try menu.items.compactMap(\.submenu)
@@ -1187,12 +1192,12 @@ func appTests() -> [TestCase] {
                 "Command-Shift-Z action should reach model history"
             )
             try expect(
-                waitUntil { fixture.model.document.items.map(\.text) == ["", "客诉专项", "问题查看", "客诉梳理"] },
+                waitUntil { fixture.model.document.items.map(\.text) == ["", "准备周会", "核对议程", "整理笔记"] },
                 "redo should reapply the caret split"
             )
             window.close()
         },
-        TestCase("number shortcut creates a continuing numbered structure") {
+        TestCase("number shortcut creates a continuing numbered structure", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let firstID = try fixture.model.addItem().unwrap("first row should be added")
@@ -1258,11 +1263,11 @@ func appTests() -> [TestCase] {
             try expect(fixture.model.displayPrefix(for: third) == "1.", "a numbered sequence should restart after a checkbox peer")
             window.close()
         },
-        TestCase("Tab and Backspace create the reference checkbox-number hierarchy") {
+        TestCase("Tab and Backspace create the reference checkbox-number hierarchy", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let parentID = try fixture.model.addItem().unwrap("parent to-do should be added")
-            fixture.model.updateText(id: parentID, text: "数据统计")
+            fixture.model.updateText(id: parentID, text: "阅读计划")
             let firstChildID = try fixture.model.addPeer(after: parentID).unwrap("empty peer should be added")
             let controller = NSHostingController(rootView: ContentView(model: fixture.model))
             let window = NSWindow(contentViewController: controller)
@@ -1368,7 +1373,7 @@ func appTests() -> [TestCase] {
             try expect(nextParentField.currentEditor() != nil, "returning to the next parent should preserve focus")
             window.close()
         },
-        TestCase("Backspace on an empty alphabetic row continues the parent numbered list") {
+        TestCase("Backspace on an empty alphabetic row continues the parent numbered list", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let parentID = try fixture.model.addItem().unwrap("parent to-do should be added")
@@ -1444,14 +1449,14 @@ func appTests() -> [TestCase] {
             )
             window.close()
         },
-        TestCase("paste reaches both real Notion settings fields") {
+        TestCase("paste reaches both real Notion settings fields", needsWindow: true) {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
             let pasteboard = NSPasteboard.general
             let pasteboardItems = pasteboardSnapshot(pasteboard)
             defer { restorePasteboard(pasteboardItems, to: pasteboard) }
             let controller = NSHostingController(
-                rootView: ContentView(model: fixture.model, initiallyShowingSettings: true)
+                rootView: ContentView(model: fixture.model, initiallyShowingSettings: true, initialSettingsPane: .notion)
             )
             let window = NSWindow(contentViewController: controller)
             window.setContentSize(NSSize(width: 440, height: 560))
@@ -1634,6 +1639,383 @@ func appTests() -> [TestCase] {
             try expect(fixture.model.dateKey == historicalKey, "calendar selection should navigate directly to its date")
             try expect(fixture.model.document.items.map(\.text) == ["finished", "open"], "calendar selection should load the target day's outline")
         },
+        TestCase("first launch respects background, login and service events") {
+            try expect(LaunchPresentation.isInteractive(event: nil, arguments: []), "a direct launch is interactive")
+            try expect(!LaunchPresentation.isInteractive(event: nil, arguments: ["--background"]), "background runs stay hidden")
+            for source in [keyAELaunchedAsLogInItem, keyAELaunchedAsServiceItem] {
+                let event = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass),
+                                                   eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil,
+                                                   returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+                event.setParam(NSAppleEventDescriptor(enumCode: OSType(source)), forKeyword: AEKeyword(keyAEPropData))
+                try expect(!LaunchPresentation.isInteractive(event: event, arguments: []), "system starts should stay quiet")
+            }
+            let f = try appFixture()
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            try expect(f.model.needsIntroduction, "new users should see the introduction")
+            f.model.markPopoverSeen()
+            let reopened = AppModel(dayStore: f.dayStore, snapshotStore: f.snapshotStore, secretStore: f.secrets,
+                                    notionClient: NotionClient(transport: StubTransport()), defaults: f.defaults, monitorsNetwork: false)
+            try expect(!reopened.needsIntroduction, "show the introduction only on the first opening")
+        },
+        TestCase("same-day review sticks and a new day opens today without interrupting typing") {
+            let fixture = try appFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let model = fixture.model
+            let base = DateKey.date(from: "2026-08-19")!
+            let next = DateKey.date(from: "2026-08-20")!
+            model.prepareForOpen(now: base)
+            model.navigate(days: -2)
+            model.prepareForOpen(now: base)
+            try expect(model.dateKey == "2026-08-17" && !model.isToday, "reopening must keep the reviewed date")
+            try expect(!model.emptyTitle.contains("今天") && model.addTitle.contains("补记"), "identify the historical date")
+            let id = try model.addItem().unwrap("historical row")
+            model.beginEditing(id: id)
+            model.updateText(id: id, text: "in progress")
+            model.prepareForOpen(now: next)
+            try expect(model.dateKey == "2026-08-17", "never switch during editing")
+            model.endEditingSession()
+            model.prepareForOpen(now: next)
+            try expect(model.dateKey == "2026-08-20" && model.heading.contains("今天"), "open the new day")
+            let persisted = try fixture.dayStore.load(dateKey: "2026-08-17")
+            try expect(persisted.items.first?.text == "in progress", "save the old draft to its selected date")
+            model.navigate(days: 1)
+            try expect(model.emptyTitle.contains("安排"), "future date must be explicit")
+            model.navigateToToday()
+            try expect(model.dateKey == "2026-08-20", "return today respects the injected clock")
+        },
+        TestCase("local status and export follow the selected day alone") {
+            let f = try appFixture()
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let model = f.model
+            try expect(model.statusLabel == "本机模式" && model.dayMarkdown == nil, "a fresh day has no saved claim")
+            let id = try model.addItem().unwrap("parent")
+            model.updateText(id: id, text: "work")
+            let child = try model.addPeer(after: id).unwrap("child")
+            model.indent(id: child)
+            model.updateText(id: child, text: "step")
+            model.toggleCompletion(id: id)
+            try expect(model.statusLabel == "正在保存…", "do not claim success before persistence")
+            try expect(waitUntil { model.statusLabel == "已保存在本机" }, "show the completed save")
+            model.syncNow()
+            try expect(model.statusLabel == "已保存在本机", "an unconfigured sync must not reset local status")
+            let body = try model.dayMarkdown.unwrap("current-day Markdown")
+            try expect(body.contains("- [x]") && body.contains("\t1. step"), "preserve nesting and completion")
+            let day = try DayExport(model).unwrap("exportable day")
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            try expect(day.copy(to: board) && board.string(forType: .string) == body, "copy the selected day as plain Markdown")
+            let url = f.root.appendingPathComponent("day.md")
+            try day.write(to: url)
+            let onDisk = try String(contentsOf: url, encoding: .utf8)
+            try expect(onDisk == body && day.dateKey == model.dateKey, "file and pasteboard must agree")
+            try expect(model.dataDirectory.standardizedFileURL == f.root.standardizedFileURL, "reveal the actual data root")
+            model.navigate(days: -1)
+            try expect(model.dayMarkdown == nil && model.statusLabel == "本机模式", "no export of another day's data")
+            model.navigateToToday()
+            try expect(model.dayMarkdown == body && model.statusLabel == "已保存在本机", "export after reload stays identical")
+        },
+        TestCase("a missing remote section cannot silently clear the saved local day") {
+            let transport = StubTransport()
+            let page = "12345678-90ab-cdef-1234-567890abcdef"
+            let f = try appFixture(transport: transport, pageID: page, token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let key = f.model.dateKey
+            let id = try f.model.addItem().unwrap("synced row")
+            f.model.updateText(id: id, text: "original")
+            f.model.flushSave()
+            let before = f.model.document
+            let file = try f.dayStore.fileURL(dateKey: key)
+            let bytes = try Data(contentsOf: file)
+            let body = MarkdownCodec.encode(before)
+            try f.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: body, pageID: page, fileID: f.model.document.fileID))
+            transport.responseData = try notionResponse(markdown: "# Notes\n\nSome other section")
+            f.model.syncNow()
+            try expect(waitUntil { f.model.syncState == .conflict }, "require an explicit choice before clearing a day")
+            let after = try Data(contentsOf: file)
+            try expect(bytes == after && before == f.model.document, "keep both disk and editor intact")
+            try expect(transport.requests.map(\.httpMethod) == ["GET"], "never push over a missing section automatically")
+        },
+        TestCase("resolving a conflict waits for the editor and backs up exactly once") {
+            let transport = StubTransport()
+            let f = try appFixture(transport: transport, pageID: "12345678-90ab-cdef-1234-567890abcdef", token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let id = try f.model.addItem().unwrap("local row")
+            f.model.beginEditing(id: id)
+            f.model.updateText(id: id, text: "mine")
+            transport.responseData = try notionResponse(markdown: "## \(f.model.dateKey)\n\n- [ ] theirs")
+            f.model.syncNow()
+            try expect(waitUntil { f.model.syncState == .conflict }, "show the conflict during editing")
+            f.model.resolveConflictUsingNotion()
+            try expect(f.model.syncState == .conflict && transport.requests.count == 1, "keep conflict while editing")
+            let directory = f.snapshotStore.conflictDirectory
+            try expect(!FileManager.default.fileExists(atPath: directory.path), "do not create a premature backup")
+            f.model.endEditingSession()
+            f.model.resolveConflictUsingNotion()
+            try expect(waitUntil { f.model.syncState == .synced }, "apply the choice after editing ends")
+            let copies = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            try expect(copies.count == 1 && f.model.document.items.first?.text == "theirs", "one backup for one actual replacement")
+        },
+        TestCase("newly editing a missing local day never authorizes overwriting its old remote content") {
+            let transport = StubTransport()
+            let page = "12345678-90ab-cdef-1234-567890abcdef"
+            let f = try appFixture(transport: transport, pageID: page, token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let key = DateKey.adding(days: -1, to: f.model.dateKey)!
+            let original = "- [ ] previous"
+            try f.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: original, pageID: page))
+            f.model.navigate(to: key)
+            let id = try f.model.addItem().unwrap("new entry before the first fetch")
+            f.model.updateText(id: id, text: "new entry")
+            try expect(waitUntil { !f.model.needsSave }, "exercise the regular delayed save")
+            transport.responseData = try notionResponse(markdown: "## \(key)\n\n\(original)")
+            f.model.syncNow()
+            try expect(waitUntil { f.model.syncState != .syncing }, "process the remote day")
+            try expect(transport.requests.map(\.httpMethod) == ["GET"], "an orphaned snapshot must not authorize a PATCH")
+            try expect(f.model.syncState == .conflict && f.model.document.items.first?.text == "new entry", "require a choice")
+        },
+        TestCase("a recreated file stays independent across navigation and restart until reconciliation") {
+            let transport = StubTransport()
+            let page = "12345678-90ab-cdef-1234-567890abcdef"
+            let f = try appFixture(transport: transport, pageID: page, token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let key = f.model.dateKey
+            transport.responseData = try notionResponse(markdown: "## \(key)\n\n- [ ] original")
+            f.model.syncNow()
+            try expect(waitUntil { f.model.syncState == .synced }, "create an actual file and snapshot")
+            f.model.navigate(days: -1)
+            try FileManager.default.removeItem(at: f.dayStore.fileURL(dateKey: key))
+            f.model.navigate(to: key)
+            let id = try f.model.addItem().unwrap("new offline entry")
+            f.model.updateText(id: id, text: "written offline")
+            f.model.navigate(days: -1)
+            let restarted = AppModel(dayStore: f.dayStore, snapshotStore: f.snapshotStore, secretStore: f.secrets,
+                                     notionClient: NotionClient(transport: transport), defaults: f.defaults, monitorsNetwork: false)
+            restarted.syncNow()
+            try expect(waitUntil { restarted.syncState != .syncing }, "finish reading the unchanged remote day")
+            try expect(transport.requests.map(\.httpMethod) == ["GET", "GET"] && restarted.syncState == .conflict,
+                       "the stale baseline must not become valid on restart")
+            restarted.resolveConflictUsingNotion()
+            try expect(waitUntil { restarted.syncState == .synced }, "reconcile with a confirmed choice")
+            let backups = try FileManager.default.contentsOfDirectory(at: f.snapshotStore.conflictDirectory, includingPropertiesForKeys: nil)
+            let backup = try backups.first.unwrap("backup of the recreated file")
+            let copy = try String(contentsOf: backup.appendingPathComponent("local.json"), encoding: .utf8)
+            try expect(copy.contains("written offline"), "preserve the fresh local entry before replacement")
+            let restored = try restarted.document.items.first.unwrap("original row")
+            restarted.updateText(id: restored.id, text: "intentional edit")
+            restarted.syncNow()
+            try expect(waitUntil { restarted.syncState == .synced } && transport.requests.last?.httpMethod == "PATCH",
+                       "after reconciliation normal sync must resume")
+        },
+        TestCase("a missing file with a previous sync snapshot restores the remote day without PATCH") {
+            let transport = StubTransport()
+            let page = "12345678-90ab-cdef-1234-567890abcdef"
+            let f = try appFixture(transport: transport, pageID: page, token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let key = f.model.dateKey
+            let markdown = "- [ ] original"
+            try f.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: markdown, pageID: page))
+            transport.responseData = try notionResponse(markdown: "## \(key)\n\n\(markdown)")
+            f.model.syncNow()
+            try expect(waitUntil { f.model.syncState == .synced }, "complete the recovery")
+            let restored = try f.dayStore.load(dateKey: key)
+            try expect(transport.requests.map(\.httpMethod) == ["GET"], "a missing file is not a user deletion")
+            try expect(restored.items.first?.text == "original", "restore the remote day into the missing file")
+        },
+        TestCase("deliberately saved empty day still pushes against its own unchanged target") {
+            let transport = StubTransport()
+            let page = "12345678-90ab-cdef-1234-567890abcdef"
+            let f = try appFixture(transport: transport, pageID: page, token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let key = f.model.dateKey
+            let id = try f.model.addItem().unwrap("new row")
+            f.model.updateText(id: id, text: "original")
+            f.model.flushSave()
+            let original = MarkdownCodec.encode(f.model.document)
+            try f.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: original, pageID: page, fileID: f.model.document.fileID))
+            f.model.delete(id: id)
+            f.model.navigate(days: 1)
+            f.model.navigate(to: key)
+            transport.responseData = try notionResponse(markdown: "## \(key)\n\n\(original)")
+            f.model.syncNow()
+            try expect(waitUntil { f.model.syncState == .synced }, "sync an explicitly emptied day")
+            try expect(transport.requests.map(\.httpMethod) == ["GET", "PATCH"], "preserve deliberate deletions")
+            try expect(f.model.document.items.isEmpty, "a deleted row must not reappear")
+        },
+        TestCase("unreadable historical days survive navigation, edits and sync") {
+            let transport = StubTransport()
+            let fixture = try appFixture(transport: transport, pageID: "1234567890abcdef1234567890abcdef", token: "test")
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let key = DateKey.adding(days: -1, to: fixture.model.dateKey)!
+            let url = try fixture.dayStore.fileURL(dateKey: key)
+            let original = Data("{broken".utf8)
+            try FileManager.default.createDirectory(at: fixture.dayStore.rootURL, withIntermediateDirectories: true)
+            try original.write(to: url)
+            fixture.model.navigate(days: -1)
+            fixture.model.syncNow()
+            let inserted = fixture.model.addItem()
+            fixture.model.navigate(days: 1)
+            let kept = try Data(contentsOf: url)
+            try expect(kept == original, "switching dates must preserve the exact original bytes")
+            try expect(inserted == nil && transport.requests.isEmpty, "an unreadable day is read-only and offline")
+        },
+        TestCase("failed startup read survives termination without a save") {
+            let fixture = try appFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let url = try fixture.dayStore.fileURL(dateKey: fixture.model.dateKey)
+            try FileManager.default.createDirectory(at: fixture.dayStore.rootURL, withIntermediateDirectories: true)
+            let original = Data("truncated".utf8)
+            try original.write(to: url)
+            let model = AppModel(dayStore: fixture.dayStore, snapshotStore: fixture.snapshotStore,
+                                 secretStore: fixture.secrets, notionClient: NotionClient(transport: StubTransport()),
+                                 defaults: fixture.defaults, monitorsNetwork: false)
+            model.flushSave()
+            let kept = try Data(contentsOf: url)
+            try expect(kept == original, "termination must never replace a failed startup read")
+            guard case .error = model.syncState else { throw TestFailure.message("startup error must remain visible") }
+        },
+        TestCase("write failure keeps the draft and prevents date changes") {
+            let fixture = try appFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let model = AppModel(dayStore: FailingDayStore(), snapshotStore: fixture.snapshotStore,
+                                 secretStore: fixture.secrets, notionClient: NotionClient(transport: StubTransport()),
+                                 defaults: fixture.defaults, monitorsNetwork: false)
+            let key = model.dateKey
+            let id = try model.addItem().unwrap("editable")
+            model.updateText(id: id, text: "draft")
+            model.flushSave()
+            model.syncNow()
+            model.navigate(days: -1)
+            try expect(model.dateKey == key && model.document.items.first?.text == "draft", "retain the unsaved document")
+            try expect(model.syncState.label == "本地保存失败", "reopen must not mask a failed save")
+        },
+        TestCase("draft Notion settings never authorize automatic sync") {
+            let transport = StubTransport()
+            let fixture = try appFixture(transport: transport)
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let model = fixture.model
+            model.notionPageID = "1234567890abcdef1234567890abcdef"
+            model.notionToken = "draft"
+            model.addItem()
+            model.endEditingSession()
+            model.syncNow()
+            try expect(transport.requests.isEmpty, "an unsaved draft must not send even a GET")
+            try expect(model.saveSettings(), "save-only settings should persist")
+            model.syncNow()
+            try expect(transport.requests.isEmpty, "saving credentials alone does not authorize requests")
+        },
+        TestCase("an invalid day can only resume editing after a successful re-read") {
+            let fixture = try appFixture()
+            defer { try? FileManager.default.removeItem(at: fixture.root) }
+            let key = DateKey.adding(days: -2, to: fixture.model.dateKey)!
+            let url = try fixture.dayStore.fileURL(dateKey: key)
+            try FileManager.default.createDirectory(at: fixture.dayStore.rootURL, withIntermediateDirectories: true)
+            try Data("broken".utf8).write(to: url)
+            fixture.model.navigate(to: key)
+            fixture.model.retryLocalAccess()
+            try expect(fixture.model.isReadOnly, "an unsuccessful retry must keep the write lock")
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(DayDocument(dateKey: fixture.model.dateKey, items: [OutlineItem(text: "restored")])).write(to: url)
+            fixture.model.retryLocalAccess()
+            try expect(!fixture.model.isReadOnly && fixture.model.document.items.first?.text == "restored", "reload the repaired file")
+            try expect(fixture.model.addItem() != nil, "allow editing after recovery")
+            fixture.model.flushSave()
+        },
+        TestCase("a different date in a valid JSON file cannot redirect writes") {
+            let f = try appFixture()
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let key = f.model.dateKey
+            try f.dayStore.save(DayDocument(dateKey: key, items: [OutlineItem(text: "preserve me")]))
+            let original = try f.dayStore.fileURL(dateKey: key)
+            let other = try f.dayStore.fileURL(dateKey: DateKey.adding(days: -1, to: key)!)
+            try FileManager.default.copyItem(at: original, to: other)
+            f.model.navigate(days: -1)
+            try expect(f.model.isReadOnly && f.model.addItem() == nil, "the embedded day must match the file name")
+        },
+        TestCase("corruption during editing blocks save and sync and retains the live draft") {
+            let transport = StubTransport()
+            let f = try appFixture(transport: transport, pageID: "1234567890abcdef1234567890abcdef", token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let id = try f.model.addItem().unwrap("new row")
+            f.model.updateText(id: id, text: "local")
+            f.model.flushSave()
+            let url = try f.dayStore.fileURL(dateKey: f.model.dateKey)
+            let bad = Data("broken".utf8)
+            try bad.write(to: url)
+            f.model.updateText(id: id, text: "draft")
+            f.model.syncNow()
+            let bytes = try Data(contentsOf: url)
+            try expect(f.model.damagedDuringEdit && f.model.canExportDay, "offer recovery and allow exporting the live draft")
+            try expect(bytes == bad && f.model.saveFailed, "never replace the failed file")
+            try expect(transport.requests.isEmpty && f.model.document.items.first?.text == "draft", "retain the draft locally")
+        },
+        TestCase("legacy credentials are inactive until explicitly enabled and can be disabled") {
+            let transport = StubTransport()
+            transport.responseData = try notionResponse(markdown: "")
+            let f = try appFixture(transport: transport, pageID: "1234567890abcdef1234567890abcdef", token: "test", enabled: false)
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            func restart() -> AppModel {
+                AppModel(dayStore: f.dayStore, snapshotStore: f.snapshotStore, secretStore: f.secrets,
+                         notionClient: NotionClient(transport: transport), defaults: f.defaults, monitorsNetwork: false)
+            }
+            f.model.syncNow()
+            try expect(f.model.syncPaused && f.model.statusLabel.contains("已暂停"), "show that saved credentials are paused")
+            try expect(!f.model.syncEnabled && transport.requests.isEmpty, "old preferences do not prove consent")
+            try expect(f.model.saveSettings(enableSync: true), "explicit enable")
+            let resumed = restart()
+            resumed.syncNow()
+            try expect(waitUntil { resumed.syncState == .synced }, "an enabled target can resume")
+            resumed.disableSync()
+            restart().syncNow()
+            try expect(transport.requests.count == 1 && !restart().syncEnabled, "disable must survive restart")
+        },
+        TestCase("a draft cannot replace the active target and failure cannot mix credentials") {
+            let transport = StubTransport()
+            let pageID = "12345678-90ab-cdef-1234-567890abcdef"
+            let f = try appFixture(transport: transport, pageID: pageID, token: "committed")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            f.model.notionPageID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            f.model.notionToken = "draft"
+            f.model.syncNow()
+            try expect(transport.requests.isEmpty, "do not dispatch with a draft")
+            f.secrets.failure = IntentionalStoreError()
+            try expect(!f.model.saveSettings(enableSync: true), "a failed credential change must not enable the target")
+            try expect(f.defaults.string(forKey: AppModel.pageIDDefaultsKey) == pageID, "page ID must not change before Keychain success")
+            f.model.discardSettingsDraft()
+            f.model.syncNow()
+            try expect(transport.requests.last?.url?.path.contains(pageID) == true, "use only the committed page")
+            try expect(transport.requests.last?.value(forHTTPHeaderField: "Authorization") == "Bearer committed", "use only the committed secret")
+        },
+        TestCase("disabled sync drops the pending GET before any write") {
+            let transport = DelayedTransport()
+            let f = try appFixture(transport: transport, pageID: "1234567890abcdef1234567890abcdef", token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let id = try f.model.addItem().unwrap("new row")
+            f.model.updateText(id: id, text: "keep offline")
+            f.model.syncNow()
+            f.model.disableSync()
+            try transport.succeedNext(markdown: "")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+            try expect(transport.requests.count == 1 && !f.model.syncEnabled, "no write after disable")
+        },
+        TestCase("a delayed conflict response cannot replace a newer edit") {
+            let transport = DelayedTransport()
+            let f = try appFixture(transport: transport, pageID: "1234567890abcdef1234567890abcdef", token: "test")
+            defer { try? FileManager.default.removeItem(at: f.root) }
+            let id = try f.model.addItem().unwrap("new row")
+            f.model.updateText(id: id, text: "own")
+            let remote = "## \(f.model.dateKey)\n\n- [ ] theirs"
+            f.model.syncNow()
+            try transport.succeedNext(markdown: remote)
+            try expect(waitUntil { f.model.syncState == .conflict }, "enter conflict")
+            f.model.resolveConflictUsingNotion()
+            f.model.updateText(id: id, text: "later")
+            try transport.succeedNext(markdown: remote)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+            f.model.flushSave()
+            let persisted = try f.dayStore.load(dateKey: f.model.dateKey)
+            try expect(persisted.items.first?.text == "later", "an old conflict response must not replace new content")
+        },
         TestCase("Notion settings validate normalize and use the secret store") {
             let fixture = try appFixture()
             defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -1756,7 +2138,7 @@ func appTests() -> [TestCase] {
             fixture.model.flushSave()
             let baseMarkdown = MarkdownCodec.encode(fixture.model.document)
             try fixture.snapshotStore.save(
-                SyncSnapshot(dateKey: fixture.model.dateKey, baseMarkdown: baseMarkdown)
+                SyncSnapshot(dateKey: fixture.model.dateKey, baseMarkdown: baseMarkdown, pageID: fixture.model.notionPageID, fileID: fixture.model.document.fileID)
             )
 
             fixture.model.updateText(id: childID, text: "local child")
@@ -1786,7 +2168,7 @@ func appTests() -> [TestCase] {
             fixture.model.updateText(id: id, text: "same")
             fixture.model.flushSave()
             let localMarkdown = MarkdownCodec.encode(fixture.model.document)
-            try fixture.snapshotStore.save(SyncSnapshot(dateKey: fixture.model.dateKey, baseMarkdown: localMarkdown))
+            try fixture.snapshotStore.save(SyncSnapshot(dateKey: fixture.model.dateKey, baseMarkdown: localMarkdown, pageID: fixture.model.notionPageID, fileID: fixture.model.document.fileID))
             transport.responseData = try notionResponse(
                 markdown: "## \(DateKey.compact(fixture.model.dateKey))\n\n\(localMarkdown)"
             )
@@ -1807,7 +2189,7 @@ func appTests() -> [TestCase] {
             let localID = try fixture.model.document.items.first.map(\.id).unwrap("local row should exist")
             fixture.model.updateText(id: localID, text: "local")
             fixture.model.flushSave()
-            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base"))
+            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base", pageID: fixture.model.notionPageID, fileID: fixture.model.document.fileID))
             transport.responseData = try notionResponse(
                 markdown: "## \(DateKey.compact(key))\n\n- [ ] remote"
             )
@@ -1829,7 +2211,7 @@ func appTests() -> [TestCase] {
             let id = try fixture.model.document.items.first.map(\.id).unwrap("local row should exist")
             fixture.model.updateText(id: id, text: "local")
             fixture.model.flushSave()
-            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base"))
+            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base", pageID: fixture.model.notionPageID, fileID: fixture.model.document.fileID))
             transport.responseData = try notionResponse(
                 markdown: "\(DateKey.compact(key))\n\t- [ ] remote\n<empty-block/>"
             )
@@ -1839,6 +2221,12 @@ func appTests() -> [TestCase] {
             fixture.model.resolveConflictUsingNotion()
             try expect(waitUntil { fixture.model.syncState == .synced }, "Notion resolution should finish")
             try expect(fixture.model.document.items.first?.text == "remote", "Notion resolution should replace the local day")
+            let backups = try FileManager.default.contentsOfDirectory(at: fixture.snapshotStore.conflictDirectory,
+                                                                     includingPropertiesForKeys: nil)
+            let backup = try backups.first.unwrap("a conflict backup is required")
+            let local = try String(contentsOf: backup.appendingPathComponent("local.json"), encoding: .utf8)
+            let remote = try String(contentsOf: backup.appendingPathComponent("notion.md"), encoding: .utf8)
+            try expect(local.contains("local") && remote.contains("remote"), "both versions must be recoverable")
             try expect(transport.requests.map(\.httpMethod) == ["GET", "GET"], "Notion resolution should never PATCH remote content")
         },
         TestCase("a conflict can be resolved using local content") {
@@ -1854,7 +2242,7 @@ func appTests() -> [TestCase] {
             let id = try fixture.model.document.items.first.map(\.id).unwrap("local row should exist")
             fixture.model.updateText(id: id, text: "local winner")
             fixture.model.flushSave()
-            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base"))
+            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base", pageID: fixture.model.notionPageID, fileID: fixture.model.document.fileID))
             transport.responseData = try notionResponse(
                 markdown: "\(DateKey.compact(key))\n\t- [ ] remote\n<empty-block/>"
             )
@@ -1935,7 +2323,7 @@ func appTests() -> [TestCase] {
             fixture.model.updateText(id: id, text: "base")
             fixture.model.flushSave()
             let key = fixture.model.dateKey
-            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base"))
+            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base", pageID: fixture.model.notionPageID, fileID: fixture.model.document.fileID))
 
             fixture.model.syncNow()
             try expect(transport.requests.count == 1, "retrieve should be waiting")
@@ -1949,7 +2337,7 @@ func appTests() -> [TestCase] {
                 "the response must not replace a newer local edit"
             )
         },
-        TestCase("a remote pull waits until the active editor resigns") {
+        TestCase("a remote pull waits until the active editor resigns", needsWindow: true) {
             let transport = DelayedTransport()
             let fixture = try appFixture(
                 transport: transport,
@@ -1962,7 +2350,7 @@ func appTests() -> [TestCase] {
             fixture.model.updateText(id: id, text: "base")
             fixture.model.flushSave()
             let key = fixture.model.dateKey
-            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base"))
+            try fixture.snapshotStore.save(SyncSnapshot(dateKey: key, baseMarkdown: "- [ ] base", pageID: fixture.model.notionPageID, fileID: fixture.model.document.fileID))
             let remotePage = "\(DateKey.compact(key))\n\t- [ ] remote edit\n<empty-block/>"
 
             let controller = NSHostingController(rootView: ContentView(model: fixture.model))

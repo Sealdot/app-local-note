@@ -1,12 +1,42 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
+import Combine
 #if canImport(LocalNoteCore)
 import LocalNoteCore
 #endif
 
+enum SettingsPane {
+    case overview, appearance, notion
+}
+
+struct DayExport {
+    let dateKey: String
+    let markdown: String
+
+    init?(_ model: AppModel) {
+        guard let text = model.dayMarkdown else { return nil }
+        dateKey = model.dateKey
+        markdown = text
+    }
+
+    func copy(to pasteboard: NSPasteboard) -> Bool {
+        pasteboard.clearContents()
+        return pasteboard.setString(markdown, forType: .string)
+    }
+
+    func write(to url: URL) throws {
+        try markdown.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
 struct ContentView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @ObservedObject var model: AppModel
+    @State private var conflictChoice: SyncDecision?
+    @State private var folderError = false
+    @State private var settingsPane: SettingsPane
+    @State private var exportMessage: String?
     @State private var showingSettings: Bool
     @State private var showingCalendar: Bool
     @State private var calendarMonthDateKey: String
@@ -20,9 +50,11 @@ struct ContentView: View {
     init(
         model: AppModel,
         initiallyShowingSettings: Bool = false,
-        initiallyShowingCalendar: Bool = false
+        initiallyShowingCalendar: Bool = false,
+        initialSettingsPane: SettingsPane = .overview
     ) {
         self.model = model
+        _settingsPane = State(initialValue: initialSettingsPane)
         _showingSettings = State(initialValue: initiallyShowingSettings)
         _showingCalendar = State(initialValue: initiallyShowingCalendar)
         _calendarMonthDateKey = State(initialValue: model.dateKey)
@@ -42,6 +74,8 @@ struct ContentView: View {
                 settings
             } else if showingCalendar {
                 calendarOverview
+            } else if model.isReadOnly {
+                protectedDay
             } else {
                 outline
             }
@@ -56,10 +90,22 @@ struct ContentView: View {
         .onAppear {
             if showingCalendar { refreshCalendar() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            model.updateToday()
+        }
         .onChange(of: model.document) { _ in
             if showingCalendar { refreshCalendar() }
         }
+        .onChange(of: model.syncState) { state in
+            if state != .conflict { conflictChoice = nil }
+        }
         .onChange(of: model.dateKey) { _ in
+            conflictChoice = nil
+            exportMessage = nil
+            if showingCalendar {
+                calendarMonthDateKey = model.dateKey
+                refreshCalendar()
+            }
             activeItemID = nil
             clearSelections()
         }
@@ -81,30 +127,44 @@ struct ContentView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Button(action: { model.navigate(days: -1) }) {
-                Image(systemName: "chevron.left")
+                Image(systemName: "chevron.left").frame(width: 18, height: 18)
             }
             .buttonStyle(PlainButtonStyle())
-            Button(action: model.navigateToToday) {
-                Text(model.dateKey.replacingOccurrences(of: "-", with: ""))
+            .accessibility(label: Text("前一天"))
+            .help("前一天")
+            Button(action: goToToday) {
+                Text(model.heading)
                     .font(.headline)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             .buttonStyle(PlainButtonStyle())
+            .help("回到今天")
             Button(action: { model.navigate(days: 1) }) {
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").frame(width: 18, height: 18)
             }
             .buttonStyle(PlainButtonStyle())
-            Spacer()
+            .accessibility(label: Text("后一天"))
+            .help("后一天")
+            Spacer(minLength: 2)
+            if !model.isToday || (showingCalendar && calendarMonthDateKey.prefix(7) != model.todayKey.prefix(7)) {
+                Button("回到今天", action: goToToday)
+                    .buttonStyle(PlainButtonStyle())
+                    .foregroundColor(resolvedTheme.accent)
+                    .fixedSize()
+            }
             Button(action: toggleCalendar) {
                 Image(systemName: showingCalendar && !showingSettings ? "calendar.circle.fill" : "calendar")
             }
             .buttonStyle(PlainButtonStyle())
             .help(showingCalendar && !showingSettings ? "返回清单" : "日历概览")
-            .accessibility(label: Text("日历概览"))
-            Button(action: { showingSettings.toggle() }) {
+            .accessibility(label: Text(showingCalendar ? "返回清单" : "日历概览"))
+            Button(action: toggleSettings) {
                 Image(systemName: showingSettings ? "xmark" : "gearshape")
             }
             .buttonStyle(PlainButtonStyle())
             .help(showingSettings ? "返回清单" : "设置")
+            .accessibility(label: Text(showingSettings ? "返回清单" : "设置"))
         }
         .foregroundColor(resolvedTheme.primaryText)
         .padding(.horizontal, 14)
@@ -181,7 +241,7 @@ struct ContentView: View {
         let summary = calendarSummaries[day.dateKey]
         let level = summary?.intensityLevel ?? 0
         let isSelected = day.dateKey == model.dateKey
-        let isToday = day.dateKey == DateKey.make(from: Date())
+        let isToday = day.dateKey == model.todayKey
         return Button(action: { selectCalendarDay(day.dateKey) }) {
             ZStack {
                 RoundedRectangle(cornerRadius: 7)
@@ -232,8 +292,23 @@ struct ContentView: View {
         return "\(day.dateKey)：完成 \(summary.completedTodos)/\(summary.totalTodos)"
     }
 
+    private func goToToday() {
+        model.navigateToToday()
+        showingCalendar = false
+    }
+
+    private func toggleSettings() {
+        settingsPane = .overview
+        exportMessage = nil
+        folderError = false
+        if showingSettings { model.discardSettingsDraft() }
+        showingCalendar = false
+        showingSettings.toggle()
+    }
+
     private func toggleCalendar() {
         if showingSettings {
+            model.discardSettingsDraft()
             showingSettings = false
             showingCalendar = true
             calendarMonthDateKey = model.dateKey
@@ -263,6 +338,35 @@ struct ContentView: View {
         calendarSummaries = model.activitySummaries(for: keys)
     }
 
+    private func revealDataDirectory() {
+        do {
+            try FileManager.default.createDirectory(at: model.dataDirectory, withIntermediateDirectories: true)
+            folderError = !NSWorkspace.shared.open(model.dataDirectory)
+        } catch {
+            folderError = true
+        }
+    }
+
+    private var protectedDay: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Image(systemName: "exclamationmark.triangle")
+                .font(.largeTitle)
+                .foregroundColor(.orange)
+            Text("无法读取 \(model.dateKey) 的记录").font(.headline)
+            Text("原文件已保留。请检查文件或从备份恢复后重试。")
+                .foregroundColor(resolvedTheme.secondaryText)
+                .multilineTextAlignment(.center)
+            HStack {
+                Button("在访达中显示数据文件夹", action: revealDataDirectory)
+                Button("重新读取", action: model.retryLocalAccess)
+            }
+            if folderError { Text("无法打开文件夹，请检查访问权限。").foregroundColor(.red) }
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+    }
+
     private var outline: some View {
         VStack(spacing: 0) {
             if model.document.items.isEmpty {
@@ -271,9 +375,26 @@ struct ContentView: View {
                     Image(systemName: "checklist")
                         .font(.system(size: 32, weight: .light))
                         .foregroundColor(resolvedTheme.secondaryText)
-                    Text("今天还没有记录")
-                        .foregroundColor(resolvedTheme.secondaryText)
-                    Button("添加第一项", action: addAndFocusItem)
+                    Text(model.emptyTitle).font(.headline)
+                    if model.isToday {
+                        Text("点菜单栏的清单图标，随时回到这里。")
+                            .foregroundColor(resolvedTheme.secondaryText)
+                    }
+                    Button(action: addAndFocusItem) {
+                        Text(model.addTitle)
+                            .fontWeight(.medium)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 6)
+                            .foregroundColor(.white)
+                            .background(resolvedTheme.accent.overlay(Color.black.opacity(0.26)))
+                            .cornerRadius(7)
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    if model.isToday {
+                        Text("回车新增一项 · Tab 缩进为子项")
+                            .font(.caption)
+                            .foregroundColor(resolvedTheme.secondaryText)
+                    }
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
@@ -312,6 +433,8 @@ struct ContentView: View {
                         .foregroundColor(item.checked ? resolvedTheme.accent : resolvedTheme.secondaryText)
                 }
                 .buttonStyle(PlainButtonStyle())
+                .accessibility(label: Text(item.text.isEmpty ? "待办" : item.text))
+                .accessibility(value: Text(item.checked ? "已完成" : "未完成"))
             } else {
                 Text(model.displayPrefix(for: item))
                     .frame(width: 24, alignment: .trailing)
@@ -384,7 +507,7 @@ struct ContentView: View {
                 .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
         )
         .contentShape(Rectangle())
-        .help("顶层待办 Return 后按 Tab 创建 1. 子项；Return 延续编号；Shift-Tab 减少层级；空编号 Backspace 返回下一项待办")
+        .help("Tab 缩进 · Shift-Tab 减少层级 · 右键查看更多操作")
         .contextMenu {
             if textSelection != nil || selectedItemIDs.count > 1 {
                 Button("复制所选内容") { _ = copySelection() }
@@ -633,27 +756,119 @@ struct ContentView: View {
         )
     }
 
-    private var settings: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                appearanceSettingsSection
-                themedDivider
-                notionSettingsSection
-                themedDivider
-                lightweightSettingsSection
-                Spacer()
-                Button("退出 Local Note") {
-                    NSApplication.shared.terminate(nil)
-                }
-                .foregroundColor(.red)
+    private func copyMarkdown() {
+        guard let day = DayExport(model) else { return }
+        exportMessage = day.copy(to: .general) ? "已复制当天的 Markdown" : "复制失败，请重试"
+    }
+
+    private func exportMarkdown() {
+        guard let day = DayExport(model) else { return }
+        let key = day.dateKey
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(key).md"
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try day.write(to: url)
+                exportMessage = "已导出 \(key) 的记录"
+            } catch {
+                exportMessage = "导出失败，请检查目标文件夹的权限"
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
         }
     }
 
+    private func settingsLink(_ title: String, icon: String, detail: String = "", action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Image(systemName: icon).frame(width: 18).foregroundColor(resolvedTheme.accent)
+                Text(title)
+                Spacer()
+                if !detail.isEmpty {
+                    Text(detail).font(.caption).foregroundColor(resolvedTheme.secondaryText)
+                    Image(systemName: "chevron.right").font(.caption).foregroundColor(resolvedTheme.secondaryText)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    private var settingsOverview: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("本地数据").font(.headline)
+            Text("记录按日保存为未加密的 JSON 文件。备份前请先退出应用。")
+                .font(.caption)
+                .foregroundColor(resolvedTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                settingsLink("在访达中显示数据文件夹", icon: "folder", action: revealDataDirectory)
+                themedDivider
+                settingsLink("复制当天为 Markdown", icon: "doc.on.doc", action: copyMarkdown)
+                    .disabled(!model.canExportDay)
+                themedDivider
+                settingsLink("导出当天为 .md 文件…", icon: "square.and.arrow.up", action: exportMarkdown)
+                    .disabled(!model.canExportDay)
+            }
+            .background(resolvedTheme.surface)
+            .cornerRadius(9)
+            if folderError {
+                Text("无法打开数据文件夹，请检查访问权限。").foregroundColor(.red).font(.caption)
+            }
+            if let message = exportMessage {
+                Text(message).font(.caption).foregroundColor(resolvedTheme.secondaryText)
+            } else if !model.canExportDay {
+                Text(model.isReadOnly ? "记录无法读取，已暂停导出。" : "这一天还没有可导出的记录。")
+                    .font(.caption).foregroundColor(resolvedTheme.secondaryText)
+            }
+            Text("偏好设置").font(.headline).padding(.top, 10)
+            VStack(spacing: 0) {
+                settingsLink("外观", icon: "paintpalette", detail: model.appearance.mode.title) {
+                    settingsPane = .appearance
+                }
+                themedDivider
+                settingsLink("Notion 同步 · 实验功能", icon: "arrow.triangle.2.circlepath",
+                             detail: model.syncEnabled ? "已启用" : (model.syncPaused ? "已暂停" : "未启用")) {
+                    settingsPane = .notion
+                }
+            }
+            .background(resolvedTheme.surface)
+            .cornerRadius(9)
+        }
+    }
+
+    private var settings: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if settingsPane == .overview {
+                    settingsOverview
+                } else {
+                    Button(action: {
+                        model.discardSettingsDraft()
+                        settingsPane = .overview
+                    }) {
+                        Label("返回设置", systemImage: "chevron.left")
+                    }
+                    .buttonStyle(PlainButtonStyle())
+                    .foregroundColor(resolvedTheme.accent)
+                    if settingsPane == .appearance {
+                        appearanceSettingsSection
+                    } else {
+                        notionSettingsSection
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 22)
+            .padding(.vertical, settingsPane == .appearance ? 10 : 18)
+        }
+        .id(settingsPane)
+    }
+
     private var appearanceSettingsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Text("外观")
                 .font(.headline)
 
@@ -678,7 +893,7 @@ struct ContentView: View {
 
             LazyVGrid(
                 columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())],
-                spacing: 12
+                spacing: 8
             ) {
                 ForEach(ThemeID.allCases) { themeID in
                     Button(action: { model.setTheme(themeID) }) {
@@ -750,9 +965,9 @@ struct ContentView: View {
 
     private var notionSettingsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Notion 同步")
+            Text("Notion 同步 · 实验功能")
                 .font(.headline)
-            Text("填写你的工作记录根页面 ID。Local Note 会在该页面中按日期标题更新当天内容。")
+            Text("启用后将自动同步当前日期，并整页写回 Markdown。请使用专用页面，先备份重要内容。Token 保存在钥匙串。")
                 .font(.caption)
                 .foregroundColor(resolvedTheme.secondaryText)
             Text("页面 ID 或 URL")
@@ -766,44 +981,97 @@ struct ContentView: View {
                 .textFieldStyle(RoundedBorderTextFieldStyle())
                 .background(resolvedTheme.surface)
             HStack {
-                Button("保存设置") { model.saveSettings() }
-                Button("保存并同步") {
-                    if model.saveSettings() { model.syncNow() }
+                if model.syncEnabled {
+                    Button("停用同步", action: model.disableSync)
+                } else {
+                    Button("仅保存设置") { model.saveSettings() }
                 }
+                if !model.syncEnabled || model.hasSettingsDraft {
+                    Button(model.syncEnabled ? "应用并同步" : "启用同步") {
+                        if model.saveSettings(enableSync: true) { model.syncNow() }
+                    }
+                }
+                if model.hasSettingsDraft {
+                    Button("取消", action: model.discardSettingsDraft)
+                }
+            }
+            if model.hasSettingsDraft {
+                Text("未应用的更改不会用于同步。关闭设置将放弃更改。").font(.caption)
+            } else if model.syncPaused {
+                Text("配置已保留，同步已暂停。点“启用同步”后才会联网。").font(.caption)
+            } else if !model.syncEnabled {
+                Text("仅保存设置不会联网。").font(.caption)
             }
         }
     }
 
-    private var lightweightSettingsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("轻量模式")
-                .font(.headline)
-            Label("只加载当前日期", systemImage: "memorychip")
-            Label("无定时轮询", systemImage: "timer")
-            Label("Token 仅存入 Keychain", systemImage: "lock")
+    private var footer: some View {
+        VStack(spacing: 0) {
+            if model.saveFailed {
+                HStack {
+                    Text(model.damagedDuringEdit
+                         ? "请先导出草稿，将原文件移到安全位置后重试。"
+                         : "请先导出草稿，检查磁盘空间和权限后重试。")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("数据文件夹", action: revealDataDirectory)
+                    if model.canExportDay { Button("导出草稿", action: exportMarkdown) }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+            }
+            if let choice = conflictChoice, model.syncState == .conflict, !showingSettings {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("\(model.dateKey) · " + (choice == .pull ? "用 Notion 覆盖本地" : "用本地覆盖 Notion"))
+                        .font(.headline)
+                    Text("将先在本机备份双方当天的内容，再用所选版本覆盖另一方。操作无法用撤销键恢复。")
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Spacer()
+                        Button("取消") { conflictChoice = nil }
+                        Button("确认覆盖") {
+                            // Commit the field editor before choosing a version. A newly
+                            // committed edit invalidates this conflict in the model.
+                            if let window = NSApp.keyWindow {
+                                guard window.makeFirstResponder(nil) else { return }
+                                model.endEditingSession()
+                            }
+                            conflictChoice = nil
+                            if choice == .pull { model.resolveConflictUsingNotion() }
+                            else { model.resolveConflictUsingLocal() }
+                        }
+                    }
+                }
+                .padding(14)
+            } else {
+                statusBar
+            }
         }
     }
 
-    private var footer: some View {
+    private var statusBar: some View {
         HStack {
             Circle()
                 .fill(statusColor)
                 .frame(width: 7, height: 7)
-            Text(model.syncState.label)
+            Text(model.statusLabel)
                 .font(.caption)
                 .lineLimit(1)
                 .foregroundColor(resolvedTheme.secondaryText)
             Spacer()
-            if !showingSettings {
+            if model.saveFailed {
+                Button("重试保存", action: model.retryLocalAccess)
+            }
+            if showingSettings {
+                Button("退出 Local Note") { NSApplication.shared.terminate(nil) }
+                    .buttonStyle(PlainButtonStyle())
+                    .foregroundColor(.red)
+            } else if !model.isReadOnly && !model.saveFailed {
                 if model.syncState == .conflict {
-                    Button("以 Notion 为准") {
-                        model.resolveConflictUsingNotion()
-                    }
-                    .help("放弃本地当天改动，重新拉取 Notion")
-                    Button("以本地为准") {
-                        model.resolveConflictUsingLocal()
-                    }
-                    .help("用本地当天内容覆盖 Notion")
+                    Button("保留 Notion") { conflictChoice = .pull }
+                    Button("保留本地") { conflictChoice = .push }
                 } else {
                     if !showingCalendar {
                         Button(action: addAndFocusItem) {
@@ -812,12 +1080,14 @@ struct ContentView: View {
                         .buttonStyle(PlainButtonStyle())
                         .help("添加事项")
                     }
-                    Button(action: { model.syncNow() }) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
+                    if model.syncEnabled {
+                        Button(action: { model.syncNow() }) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                        .disabled(model.syncState == .syncing)
+                        .help("立即同步")
                     }
-                    .buttonStyle(PlainButtonStyle())
-                    .disabled(model.syncState == .syncing)
-                    .help("立即同步")
                 }
             }
         }

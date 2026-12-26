@@ -64,7 +64,11 @@ public struct DayDocument: Codable, Equatable {
     public var items: [OutlineItem]
     public var updatedAt: Date
 
-    public init(dateKey: String, items: [OutlineItem] = [], updatedAt: Date = Date()) {
+    // Identifies a local day's file across edits. Older JSON has no file ID.
+    public var fileID: UUID?
+
+    public init(dateKey: String, items: [OutlineItem] = [], updatedAt: Date = Date(), fileID: UUID? = nil) {
+        self.fileID = fileID
         self.dateKey = dateKey
         self.items = items
         self.updatedAt = updatedAt

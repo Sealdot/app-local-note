@@ -6,9 +6,11 @@
 
 ## 下载与项目状态
 
-下载 [v0.2.1 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.2.1/LocalNote-macOS.zip)。[版本说明与 SHA-256 校验文件](https://github.com/Sealdot/app-local-note/releases/tag/v0.2.1)。
+下载 [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.3.0/LocalNote-macOS.zip)。[版本说明与 SHA-256 校验文件](https://github.com/Sealdot/app-local-note/releases/tag/v0.3.0)。
 
 > **早期 MVP · 中文界面为主 · 临时签名，未经 Apple 公证。** macOS 可能阻止首次打开。请先阅读[安装要求与首次打开说明](docs/installation.md#安装)。
+
+**升级到 [v0.3.0](docs/releases/v0.3.0.md)** 会保留已有记录和配置。旧版的 Notion 同步会暂停，请先在设置中核对目标页面，再点“启用同步”。
 
 ## 看一个工作日
 
@@ -24,19 +26,21 @@
 
 ## 第一次使用
 
-1. 打开 `LocalNote.app`，点击 **macOS 菜单栏**的清单图标；应用没有 Dock 图标或文档主窗口。
-2. 点击 **+**，输入“准备周会”，按 Return 添加下一项。无需配置 Notion 或 Token。
-3. 勾选第一项，点击日历按钮，再选今天的日期回到清单。
+1. 打开 `LocalNote.app`，首次启动会展开清单。关闭后，点 **macOS 菜单栏**的清单图标即可再次打开。
+2. 空白日期点“添加第一项”，已有记录时点 **+**。输入“准备周会”，按回车添加下一项，按 Tab 缩进为子项。
+3. 勾选第一项，等底栏显示“已保存在本机”。关闭再打开弹窗，确认文字和勾选状态都在。
 
-**你应该看到：** 关闭再打开弹窗，今天的文字和勾选状态仍在。未配置 Notion 时，底部可能显示“未配置 Notion”或“仅本地”，本地记录仍会保存。[快捷键、月历与外观设置](docs/user-guide.md)。
+看完历史日期，点“回到今天”即可返回。点齿轮可以打开数据文件夹、复制当天 Markdown 或导出 `.md` 文件。[查看使用说明](docs/user-guide.md#使用说明)。
 
-**本地隐私：** 记录和同步快照以未加密的 JSON 保存在 `~/Library/Application Support/LocalNote/`。请自行备份；应用没有内置备份流程。外观设置只留在当前 Mac。当前源码没有统计分析或遥测客户端。[安全政策](SECURITY.md)。
+**本地数据与隐私**
+
+记录、同步快照和冲突备份保存在 `~/Library/Application Support/LocalNote/`，未加密。完整备份时请先退出应用，再复制整个目录。外观设置只留在本机。应用没有统计或遥测客户端。[安全政策](SECURITY.md)。
 
 ## 可选 Notion 同步
 
 Notion 同步是**可选的实验性功能**。请先使用专门的测试页面，并为重要内容保留独立备份。在设置中填写自己的页面 ID/URL 和集成 Token；Token 存入 macOS 钥匙串，启用同步后会向 Notion 传输页面内容。
 
-远端修改需手动刷新或重新打开弹窗。两边都修改时，选择保留一方当天内容会放弃另一方的改动，不会自动合并。同步写入会替换页面的 Markdown，同步期间对页面其他内容的修改也可能被覆盖。[配置、冲突选择与覆盖风险说明](docs/user-guide.md#optional-notion-sync)。
+“仅保存设置”不会联网。主动启用后，可手动刷新或重新打开弹窗获取远端修改。冲突时需确认保留哪一方，覆盖前会在本机备份双方当天的内容。同步写入会替换整页 Markdown，同步期间对其他日期的修改仍可能被覆盖。[配置与风险说明](docs/user-guide.md#optional-notion-sync)。
 
 Local Note 是独立开源项目，与 Notion Labs, Inc. 无关联，也未获得其认可。
 

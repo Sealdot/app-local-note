@@ -1,5 +1,13 @@
 # README 截图来源与版本核验
 
+## v0.3.0 首页截图
+
+[当前首页截图](assets/readme/workday-light.png)使用 v0.3.0 的生产视图和虚构任务，日期固定为 2026-09-28。生成脚本在后台运行，使用独立偏好域、临时数据目录和空凭据存储，不激活窗口。脚本验证勾选、保存、切日再读回，随后渲染 440 × 560 点的原生视图。
+
+在仓库根目录运行 `./scripts/render-readme-media.sh`，输出在 `build/readme-media/workday-light.png`。发布前请核对画面内容和文件元数据。当前图片 SHA-256 为 `9e7003f0f99914d758f4d08c09ba07db1ba881e585e7c2aae2cc772d1a70f471`。
+
+以下记录只对应历史版本，截图哈希及环境信息不适用于 v0.3.0。
+
 ## 重构初始核验（历史记录）
 
 2026-09-28 重构初始核对时，`main` 和 `codex/sync-normalization-conflict` 均指向 `e342c66a2465ccd5ef84e1223221fbda48fa8acc`，两者的 `README.md` blob SHA 都是 `ccbd029e11211f00d0ef3edc74a2b31b2c0cdc52`。上一轮重构未提交、未推送，没有对应的新版 commit 或 GitHub 文件链接。随后基于该本地稿整理并推送为提交 `28da87e66529a9eba66ef54eb5d0237ee1bec288`，分支为 `codex/sync-normalization-conflict`；应用源码、`main`、仓库可见性及 v0.2.0 发布状态不随文档更新改变。

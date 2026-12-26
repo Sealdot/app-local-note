@@ -98,7 +98,8 @@ private enum ThemePreview {
             rootView: ContentView(
                 model: model,
                 initiallyShowingSettings: surface == .settings,
-                initiallyShowingCalendar: surface == .calendar
+                initiallyShowingCalendar: surface == .calendar,
+                initialSettingsPane: .appearance
             )
         )
         let window = NSWindow(

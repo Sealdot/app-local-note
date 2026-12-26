@@ -7,7 +7,14 @@ public enum DayStoreError: Error, Equatable {
 
 public protocol DayStoring {
     func load(dateKey: String) throws -> DayDocument
+    func loadIfPresent(dateKey: String) throws -> DayDocument?
     func save(_ document: DayDocument) throws
+}
+
+public extension DayStoring {
+    func loadIfPresent(dateKey: String) throws -> DayDocument? {
+        try load(dateKey: dateKey)
+    }
 }
 
 public final class FileDayStore: DayStoring {
@@ -37,13 +44,20 @@ public final class FileDayStore: DayStoring {
     }
 
     public func load(dateKey: String) throws -> DayDocument {
+        try loadIfPresent(dateKey: dateKey) ?? DayDocument(dateKey: dateKey)
+    }
+
+    public func loadIfPresent(dateKey: String) throws -> DayDocument? {
         let url = try fileURL(dateKey: dateKey)
-        guard fileManager.fileExists(atPath: url.path) else {
-            return DayDocument(dateKey: dateKey)
-        }
         do {
             let data = try Data(contentsOf: url, options: [.mappedIfSafe])
-            return try decoder.decode(DayDocument.self, from: data)
+            let day = try decoder.decode(DayDocument.self, from: data)
+            guard day.dateKey == dateKey, Set(day.items.map(\.id)).count == day.items.count else {
+                throw DayStoreError.corruptFile(url.path)
+            }
+            return day
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
         } catch {
             throw DayStoreError.corruptFile(url.path)
         }
@@ -52,6 +66,8 @@ public final class FileDayStore: DayStoring {
     public func save(_ document: DayDocument) throws {
         let url = try fileURL(dateKey: document.dateKey)
         try fileManager.createDirectory(at: rootURL, withIntermediateDirectories: true, attributes: nil)
+        // Also protect a day that became unreadable after it was opened.
+        _ = try loadIfPresent(dateKey: document.dateKey)
         let data = try encoder.encode(document)
         try data.write(to: url, options: .atomic)
     }
@@ -65,11 +81,17 @@ public final class FileDayStore: DayStoring {
 public struct SyncSnapshot: Codable, Equatable {
     public var dateKey: String
     public var baseMarkdown: String
+    public var pageID: String?
     public var updatedAt: Date
 
-    public init(dateKey: String, baseMarkdown: String, updatedAt: Date = Date()) {
+    public var fileID: UUID?
+
+    public init(dateKey: String, baseMarkdown: String, pageID: String? = nil,
+                updatedAt: Date = Date(), fileID: UUID? = nil) {
+        self.fileID = fileID
         self.dateKey = dateKey
         self.baseMarkdown = baseMarkdown
+        self.pageID = pageID
         self.updatedAt = updatedAt
     }
 }
@@ -105,6 +127,19 @@ public final class SyncSnapshotStore {
         let url = rootURL.appendingPathComponent(dateKey).appendingPathExtension("json")
         guard let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else { return nil }
         return try? decoder.decode(SyncSnapshot.self, from: data)
+    }
+
+    public var conflictDirectory: URL {
+        rootURL.deletingLastPathComponent().appendingPathComponent("backups/conflicts", isDirectory: true)
+    }
+
+    // A resolution must keep the losing version before either side is overwritten.
+    public func backUpConflict(local: DayDocument, remoteSection: String) throws {
+        guard DateKey.isValid(local.dateKey) else { throw DayStoreError.invalidDateKey }
+        let directory = conflictDirectory.appendingPathComponent("\(local.dateKey)-\(UUID().uuidString)")
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        try encoder.encode(local).write(to: directory.appendingPathComponent("local.json"), options: .atomic)
+        try Data(remoteSection.utf8).write(to: directory.appendingPathComponent("notion.md"), options: .atomic)
     }
 
     public func save(_ snapshot: SyncSnapshot) throws {

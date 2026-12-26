@@ -1,12 +1,18 @@
 #!/bin/sh
 set -eu
 
-"$(dirname "$0")/test.sh"
+if [ "${1:-}" = "--background" ]; then
+  "$(dirname "$0")/test.sh" --background
+else
+  "$(dirname "$0")/test.sh"
+fi
 "$(dirname "$0")/package-app.sh"
 
 plutil -lint build/LocalNote.app/Contents/Info.plist
 codesign --verify --deep --strict build/LocalNote.app
-xcrun lipo build/LocalNote.app/Contents/MacOS/LocalNote -verify_arch arm64 x86_64
+for arch in arm64 x86_64; do
+  xcrun lipo build/LocalNote.app/Contents/MacOS/LocalNote -verify_arch "$arch"
+done
 
 if [ ! -s "build/LocalNote.app/Contents/Resources/AppIcon.icns" ]; then
   echo "Packaged app icon is missing" >&2
