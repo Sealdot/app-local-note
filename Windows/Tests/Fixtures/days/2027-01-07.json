@@ -1,0 +1,76 @@
+{
+  "dateKey": "2027-01-07",
+  "items": [
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000027",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 1",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000028",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 2",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000029",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 3",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000030",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 4",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000031",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 5",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000032",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 6",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000033",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 7",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    }
+  ],
+  "updatedAt": "2026-12-25T08:00:00Z"
+}

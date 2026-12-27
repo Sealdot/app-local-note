@@ -1,0 +1,26 @@
+{
+  "dateKey": "2027-01-02",
+  "items": [
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000012",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 1",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000013",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "事项 2",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    }
+  ],
+  "updatedAt": "2026-12-25T08:00:00Z"
+}

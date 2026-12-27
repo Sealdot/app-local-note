@@ -1,0 +1,26 @@
+{
+  "dateKey": "2026-12-26",
+  "items": [
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000009",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "核对日程",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000010",
+      "kind": "text",
+      "manualStrikethrough": false,
+      "text": "保留原文 * 与 ~",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    }
+  ],
+  "updatedAt": "2026-12-25T08:00:00Z"
+}
