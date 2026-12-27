@@ -1,6 +1,17 @@
 # README 截图来源与版本核验
 
-## v0.3.0 首页截图
+## Windows 0.1.0-preview.1
+
+[大纲](assets/readme/windows-outline.png)和[月历](assets/readme/windows-calendar.png)来自 [Windows 构建与测试](https://github.com/Sealdot/app-local-note/actions/runs/52029817799) 的原生 WPF 控件。该次构建对应 `a169ee59bf746d4d150e473b23740519c2efcde6`。两张图均为 912 × 1120 像素，使用虚构日文件，独立测试桌面只渲染应用窗口。截图分别展示 2026 年 12 月 25 日的大纲和 2027 年 1 月的月历，不包含实际托盘或用户桌面。
+
+复验可按 [Windows 构建指南](../Windows/README.md) 运行打包测试。[控件测试](../Windows/Tests/Controls.cs) 在输出目录的“验收 数据”文件夹内生成各包的图片。下列 SHA-256 对应本次自包含版的原始截图。
+
+```text
+0b6b8f74cfad31ae4e91ebe50cf5ccbff211b38a49b9b08459d00f2c66c92420  windows-outline.png
+96691cc67d1a00ae4cd26ee968a5a53163ee533048575375c8d9a60bf335fc8b  windows-calendar.png
+```
+
+## macOS v0.3.0 首页截图
 
 [当前首页截图](assets/readme/workday-light.png)使用 v0.3.0 的生产视图和虚构任务，日期固定为 2026-09-28。生成脚本在后台运行，使用独立偏好域、临时数据目录和空凭据存储，不激活窗口。脚本验证勾选、保存、切日再读回，随后渲染 440 × 560 点的原生视图。
 

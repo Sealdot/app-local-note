@@ -22,9 +22,10 @@
 
 ## 看一个工作日
 
-<a href="docs/assets/readme/workday-light.png"><img src="docs/assets/readme/workday-light.png" alt="Local Note 当天大纲：已完成的周会任务、编号步骤和两项未完成待办；内容均为虚构示例" width="440"></a>
+<a href="docs/assets/readme/workday-light.png"><img src="docs/assets/readme/workday-light.png" alt="Local Note 当天大纲：已完成的周会任务、编号步骤和两项未完成待办；内容均为虚构示例" width="47%"></a>
+<a href="docs/assets/readme/windows-outline.png"><img src="docs/assets/readme/windows-outline.png" alt="Windows 版当天大纲，读书会下有两项子任务，四项待办已完成一项" width="49%"></a>
 
-*macOS 原生界面，内容为虚构示例。点击图片查看原图。[截图来源](docs/readme-media.md)。*
+*左侧为 macOS，右侧为 Windows。两张原生界面均使用虚构记录，点击可放大。[Windows 月历](docs/assets/readme/windows-calendar.png) · [截图来源](docs/readme-media.md)*
 
 ## 三个核心收益
 

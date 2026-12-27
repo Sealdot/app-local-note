@@ -22,9 +22,10 @@ Download the [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releas
 
 ## See a workday
 
-<a href="docs/assets/readme/workday-light.png"><img src="docs/assets/readme/workday-light.png" alt="Local Note daily outline: a completed weekly-meeting task, numbered steps, and two remaining tasks; fictional sample data" width="440"></a>
+<a href="docs/assets/readme/workday-light.png"><img src="docs/assets/readme/workday-light.png" alt="Local Note daily outline: a completed weekly-meeting task, numbered steps, and two remaining tasks; fictional sample data" width="47%"></a>
+<a href="docs/assets/readme/windows-outline.png"><img src="docs/assets/readme/windows-outline.png" alt="Windows daily outline with nested book club tasks and one of four checkboxes completed" width="49%"></a>
 
-*Native macOS view with fictional tasks. Click for full size. [Screenshot source](docs/readme-media.md).*
+*macOS on the left and Windows on the right. Both native views use fictional tasks. Click to enlarge. [Windows calendar](docs/assets/readme/windows-calendar.png) · [Screenshot sources](docs/readme-media.md)*
 
 ## Three ways it helps
 
