@@ -1,0 +1,35 @@
+# Local Note for Windows
+
+[安装和使用 / Installation](INSTALL.md) · [验证范围 / Verification](ACCEPTANCE.md)
+
+**0.1.0-preview.1** targets Windows 11 x64. The tray host uses Windows Forms NotifyIcon and the editor uses WPF. It opens on request and keeps records offline. The UI is Simplified Chinese. The Mac version has its own build, version and distribution. The Windows preview reads daily JSON and has no Notion integration, sync, credentials, appearance preferences or telemetry.
+
+## Reproduce the Windows build
+
+From the repository root, use PowerShell 7.4+ on Windows x64 with **.NET SDK 10.0.405**. The SDK is pinned under Windows only. The self-contained runtime packs are 10.0.16. No external test framework or application package is required. Use a fresh output path for each run.
+
+```powershell
+# Release build and native tests
+pwsh -NoProfile -File ./Windows/build.ps1
+
+# Both archives, clean extraction, manifest comparison and native tests
+pwsh -NoProfile -File ./Windows/build.ps1 -Package -AlsoFrameworkDependent
+```
+
+By default each run creates a unique folder under `Windows/artifacts`. Use `-Output` for a new absolute destination. For an offline build pass `-OfflineFeed` with an absolute path containing the 10.0.16 win-x64 runtime nupkgs for Microsoft.NETCore.App, Microsoft.WindowsDesktop.App and Microsoft.AspNetCore.App. The SDK and PowerShell must be installed separately. Framework-dependent testing uses the SDK's desktop runtime.
+
+The script builds with one MSBuild node and shared compilation disabled. It packages the 32–256 px PNGs already present in the original ICNS file as an ICO. It publishes the Release project for win-x64, without trimming or a single-file bootstrapper. Keep the whole extracted folder. Only distribute the ZIP, its SHA-256 and the file inventory. Test data and native window captures are separate from the ZIP.
+
+The file inventory is UTF-8 without BOM, LF including a final newline. Each line holds lowercase SHA-256 of file bytes, two spaces, decimal byte count, two spaces and the relative path with forward slashes. The order is .NET ordinal by relative path. Hash the inventory as raw bytes. ZIP entries follow the same order and have a fixed date (2000-01-01). Use the same SDK, PowerShell and compression runtime when comparing ZIP bytes across hosts. Review the individual file hashes separately.
+
+## Implementation
+
+- `Core` contains the immutable row snapshots, selection and history logic, calendar, Markdown and file store. UUID, hierarchy, manual strike, ISO timestamps and unknown JSON fields survive a load/save. Dates are local keys, edited timestamps are UTC. A malformed or mismatched document stays protected. A changed byte sequence since opening blocks replacement. Keep a separate backup and avoid concurrent external writers.
+- `Desktop` owns the WPF panel, IME and clipboard events, calendar, tray and per-profile activation. There is no automatic migration. The optional `--data-dir` argument requires an absolute path and uses its `days` subfolder.
+- `Tests` includes nine artificial Swift-generated documents and an expected-results file. The launcher creates a private Win32 desktop and checks its name before opening any controls. It does not switch the active desktop. A Windows session that permits private desktops and UI Automation is required. The release check opens only its own child application processes with synthetic profiles.
+
+## 中文构建说明
+
+在 Windows 11 x64 上安装 .NET SDK 10.0.405 和 PowerShell 7.4 或更新版。从仓库根目录执行上面的命令。第一条编译并执行原生测试，第二条顺序生成自包含 ZIP 和依赖 .NET 10 桌面运行时的小包，并重新解压验证。输出目录必须是新目录。可用 `-OfflineFeed` 指向三个 10.0.16 运行时包所在的离线目录。
+
+构建会复用仓库中 Mac 图标的 PNG 图层，不修改 Mac 文件。脚本生成 ZIP、同名校验文件与逐文件清单。逐文件清单按正斜杠相对路径进行 Ordinal 排序，每行依次为小写 SHA-256、十进制字节数和路径，字段之间为两个空格。文件编码为 UTF-8 无 BOM，使用 LF 换行并保留末尾换行。验收截图和测试数据不进安装包。

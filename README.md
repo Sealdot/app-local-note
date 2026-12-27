@@ -2,9 +2,17 @@
 
 [简体中文](README.zh-CN.md) · English
 
-**Local Note is an offline-first macOS menu bar work log. Capture daily tasks, check them off, and revisit past days.**
+**Local Note is an offline-first daily work log for the macOS menu bar and Windows 11 system tray. Capture tasks, check them off and revisit past days.**
 
 ## Download and status
+
+### Windows 11 x64 · 0.1.0-preview.1
+
+[Download the self-contained ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.1.0-preview.1/LocalNote-Windows-0.1.0-preview.1-win-x64.zip) (recommended, includes .NET) · [Smaller ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.1.0-preview.1/LocalNote-Windows-0.1.0-preview.1-win-x64-framework.zip) (requires .NET 10 Desktop Runtime x64) · [Release notes and SHA-256](https://github.com/Sealdot/app-local-note/releases/tag/windows-v0.1.0-preview.1)
+
+This unsigned preview has a Simplified Chinese interface, offline nested tasks, autosave and a monthly calendar. Windows may show a security warning. Verify the checksum before launch. Notion sync and Markdown file export are available on Mac only. [Installation](Windows/INSTALL.md#english) · [Build](Windows/README.md) · [Test coverage](Windows/ACCEPTANCE.md#english-summary)
+
+### macOS · v0.3.0
 
 Download the [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.3.0/LocalNote-macOS.zip). [Release notes and SHA-256 checksum](https://github.com/Sealdot/app-local-note/releases/tag/v0.3.0).
 
@@ -16,15 +24,19 @@ Download the [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releas
 
 <a href="docs/assets/readme/workday-light.png"><img src="docs/assets/readme/workday-light.png" alt="Local Note daily outline: a completed weekly-meeting task, numbered steps, and two remaining tasks; fictional sample data" width="440"></a>
 
-*Native app view with fictional tasks. Click for full size. [Screenshot source](docs/readme-media.md).*
+*Native macOS view with fictional tasks. Click for full size. [Screenshot source](docs/readme-media.md).*
 
 ## Three ways it helps
 
-- **Capture without leaving your work.** Open the menu bar popover and write in today's outline, including when offline.
-- **Turn a task into steps.** Use checkboxes and numbered children; copy and paste outline rows with their hierarchy and completion state intact.
+- **Capture without leaving your work.** Open today’s outline from the menu bar or system tray and write offline.
+- **Turn a task into steps.** Use checkboxes and numbered children. Copy and paste rows with their hierarchy and completion state intact.
 - **Return to what you did.** Pick a date from the month calendar to reopen its record. Day colors reflect completed checkbox counts, not a productivity score.
 
-## First use
+## First use on Windows
+
+Extract the entire Windows ZIP, launch `LocalNote.exe`, then click its notification icon or launch again. Click **写下第一项** and type. Enter adds or splits a row. Right-click for row types. Quit from the tray before backing up `%LOCALAPPDATA%\LocalNote\days` (unencrypted).
+
+## First use on macOS
 
 1. Open `LocalNote.app`. The first launch shows the outline. Use the checklist in the **macOS menu bar** to reopen it.
 2. Choose **添加第一项** on an empty day or **+** to add `准备周会` (prepare the weekly meeting). Return adds another task. Tab makes it a subtask.
@@ -36,7 +48,7 @@ Use **回到今天** to return from another date. The gear menu opens the data f
 
 Records, sync snapshots and conflict backups are unencrypted under `~/Library/Application Support/LocalNote/`. Quit and copy this folder for a full backup. Appearance settings stay on this Mac. The app includes no analytics or telemetry client. [Security policy](SECURITY.md).
 
-## Optional Notion sync
+## Optional Notion sync on macOS
 
 Notion sync is an **optional, experimental integration**. Try it on a dedicated test page and keep a separate backup of any content you care about. Enter your own page ID/URL and integration token in Settings; the token is stored in macOS Keychain, and enabling sync sends page content to Notion.
 
@@ -44,7 +56,7 @@ Use **仅保存设置** to store a configuration without connecting. Choose **�
 
 Local Note is an independent open-source project, unaffiliated with Notion Labs, Inc.
 
-## Development docs
+## macOS development docs
 
 Start with the [build and verification guide](docs/development.md) and [contribution rules](CONTRIBUTING.md). Use [Issues](https://github.com/Sealdot/app-local-note/issues) for reproducible bugs and feature discussion; report credential exposure or data-loss vulnerabilities through [SECURITY.md](SECURITY.md).
 

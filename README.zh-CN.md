@@ -2,9 +2,17 @@
 
 简体中文 · [English](README.md)
 
-**Local Note 是一款本地优先的 macOS 菜单栏工作日志，用来记录当天待办、勾选完成，并按日期回看工作。**
+**Local Note 是一款本地优先的工作日志。从 macOS 菜单栏或 Windows 11 托盘打开，记录当天待办、勾选完成，按日期回看工作。**
 
 ## 下载与项目状态
+
+### Windows 11 x64 · 0.1.0-preview.1
+
+[下载自包含 ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.1.0-preview.1/LocalNote-Windows-0.1.0-preview.1-win-x64.zip)（推荐，内含 .NET） · [下载小包](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.1.0-preview.1/LocalNote-Windows-0.1.0-preview.1-win-x64-framework.zip)（需 .NET 10 桌面运行时 x64） · [发行说明与 SHA-256](https://github.com/Sealdot/app-local-note/releases/tag/windows-v0.1.0-preview.1)
+
+这是未签名的简体中文预览版，支持离线编辑多层待办、自动保存和月历回看。Windows 可能显示安全提示，请先核对校验值。Notion 同步和 Markdown 文件导出仅在 Mac 版提供。[安装与快捷键](Windows/INSTALL.md) · [构建](Windows/README.md) · [验收范围](Windows/ACCEPTANCE.md)
+
+### macOS · v0.3.0
 
 下载 [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.3.0/LocalNote-macOS.zip)。[版本说明与 SHA-256 校验文件](https://github.com/Sealdot/app-local-note/releases/tag/v0.3.0)。
 
@@ -16,15 +24,19 @@
 
 <a href="docs/assets/readme/workday-light.png"><img src="docs/assets/readme/workday-light.png" alt="Local Note 当天大纲：已完成的周会任务、编号步骤和两项未完成待办；内容均为虚构示例" width="440"></a>
 
-*真实应用视图，内容为虚构示例。点击图片查看原图。[截图来源](docs/readme-media.md)。*
+*macOS 原生界面，内容为虚构示例。点击图片查看原图。[截图来源](docs/readme-media.md)。*
 
 ## 三个核心收益
 
-- **随手记下，不打断工作。** 从菜单栏打开当天清单，离线也能编辑。
+- **随手记下，不打断工作。** 从菜单栏或系统托盘打开当天清单，离线也能编辑。
 - **把待办拆成可执行步骤。** 勾选任务、添加编号子项；复制粘贴多行大纲时保留层级和完成状态。
 - **回看自己做过什么。** 在月历选择日期，回到那天的记录。颜色反映已完成复选框的数量，不代表生产力评分。
 
-## 第一次使用
+## Windows 第一次使用
+
+完整解压 Windows ZIP，运行 `LocalNote.exe`，点击通知区域图标或再次启动。点击「写下第一项」，按 Enter 续写或拆行，右键更换行类型。日文件以明文保存在 `%LOCALAPPDATA%\LocalNote\days`，请先从托盘退出再备份。
+
+## macOS 第一次使用
 
 1. 打开 `LocalNote.app`，首次启动会展开清单。关闭后，点 **macOS 菜单栏**的清单图标即可再次打开。
 2. 空白日期点“添加第一项”，已有记录时点 **+**。输入“准备周会”，按回车添加下一项，按 Tab 缩进为子项。
@@ -36,7 +48,7 @@
 
 记录、同步快照和冲突备份保存在 `~/Library/Application Support/LocalNote/`，未加密。完整备份时请先退出应用，再复制整个目录。外观设置只留在本机。应用没有统计或遥测客户端。[安全政策](SECURITY.md)。
 
-## 可选 Notion 同步
+## macOS 可选 Notion 同步
 
 Notion 同步是**可选的实验性功能**。请先使用专门的测试页面，并为重要内容保留独立备份。在设置中填写自己的页面 ID/URL 和集成 Token；Token 存入 macOS 钥匙串，启用同步后会向 Notion 传输页面内容。
 
@@ -44,7 +56,7 @@ Notion 同步是**可选的实验性功能**。请先使用专门的测试页面
 
 Local Note 是独立开源项目，与 Notion Labs, Inc. 无关联，也未获得其认可。
 
-## 开发文档
+## macOS 开发文档
 
 从[构建与验证指南](docs/development.md)和[贡献约定](CONTRIBUTING.md)开始。可复现的问题和功能讨论请提交到 [Issues](https://github.com/Sealdot/app-local-note/issues)；凭据泄露或数据丢失漏洞请按 [SECURITY.md](SECURITY.md) 私下报告。
 

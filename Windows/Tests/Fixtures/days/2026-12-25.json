@@ -1,0 +1,86 @@
+{
+  "dateKey": "2026-12-25",
+  "items": [
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000001",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "准备读书会 📚",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": true,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 1,
+      "id": "00000000-0000-4000-8000-000000000002",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "整理书目",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 1,
+      "id": "00000000-0000-4000-8000-000000000003",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "确认场地",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000004",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "整理下周计划",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 1,
+      "id": "00000000-0000-4000-8000-000000000005",
+      "kind": "numbered",
+      "manualStrikethrough": false,
+      "text": "准备两份资料",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 1,
+      "id": "00000000-0000-4000-8000-000000000006",
+      "kind": "bullet",
+      "manualStrikethrough": false,
+      "text": "提醒：带上 [A] 和 [B]",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000007",
+      "kind": "text",
+      "manualStrikethrough": true,
+      "text": "2026. 这是正文",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    },
+    {
+      "checked": false,
+      "createdAt": "2026-12-25T08:00:00Z",
+      "depth": 0,
+      "id": "00000000-0000-4000-8000-000000000008",
+      "kind": "checkbox",
+      "manualStrikethrough": false,
+      "text": "   ",
+      "updatedAt": "2026-12-25T08:00:00Z"
+    }
+  ],
+  "updatedAt": "2026-12-25T08:00:00Z"
+}

@@ -1,0 +1,81 @@
+{
+  "afterOneToggle": {
+    "checkedItemIDs": [
+      "00000000-0000-4000-8000-000000000001",
+      "00000000-0000-4000-8000-000000000002",
+      "00000000-0000-4000-8000-000000000003"
+    ],
+    "completedTodos": 3,
+    "dateKey": "2026-12-25",
+    "intensityLevel": 3,
+    "markdown": "- [x] ~~准备读书会 📚~~\n\t- [x] ~~整理书目~~\n\t- [x] ~~确认场地~~\n- [ ] 整理下周计划\n\t1. 准备两份资料\n\t- 提醒：带上 \\[A\\] 和 \\[B\\]\n~~\\2026. 这是正文~~\n- [ ]    ",
+    "toggleItemID": "00000000-0000-4000-8000-000000000003",
+    "totalTodos": 4
+  },
+  "afterSecondToggle": "original",
+  "days": [
+    {
+      "completedTodos": 0,
+      "dateKey": "2026-12-24",
+      "intensityLevel": 0,
+      "markdown": "",
+      "totalTodos": 0
+    },
+    {
+      "completedTodos": 1,
+      "dateKey": "2026-12-25",
+      "intensityLevel": 2,
+      "markdown": "- [ ] 准备读书会 📚\n\t- [x] ~~整理书目~~\n\t- [ ] 确认场地\n- [ ] 整理下周计划\n\t1. 准备两份资料\n\t- 提醒：带上 \\[A\\] 和 \\[B\\]\n~~\\2026. 这是正文~~\n- [ ]    ",
+      "totalTodos": 4
+    },
+    {
+      "completedTodos": 0,
+      "dateKey": "2026-12-26",
+      "intensityLevel": 1,
+      "markdown": "- [ ] 核对日程\n保留原文 \\* 与 \\~",
+      "totalTodos": 1
+    },
+    {
+      "completedTodos": 1,
+      "dateKey": "2027-01-01",
+      "intensityLevel": 2,
+      "markdown": "- [x] ~~事项 1~~",
+      "totalTodos": 1
+    },
+    {
+      "completedTodos": 2,
+      "dateKey": "2027-01-02",
+      "intensityLevel": 3,
+      "markdown": "- [x] ~~事项 1~~\n- [x] ~~事项 2~~",
+      "totalTodos": 2
+    },
+    {
+      "completedTodos": 3,
+      "dateKey": "2027-01-03",
+      "intensityLevel": 3,
+      "markdown": "- [x] ~~事项 1~~\n- [x] ~~事项 2~~\n- [x] ~~事项 3~~",
+      "totalTodos": 3
+    },
+    {
+      "completedTodos": 4,
+      "dateKey": "2027-01-04",
+      "intensityLevel": 4,
+      "markdown": "- [x] ~~事项 1~~\n- [x] ~~事项 2~~\n- [x] ~~事项 3~~\n- [x] ~~事项 4~~",
+      "totalTodos": 4
+    },
+    {
+      "completedTodos": 6,
+      "dateKey": "2027-01-06",
+      "intensityLevel": 4,
+      "markdown": "- [x] ~~事项 1~~\n- [x] ~~事项 2~~\n- [x] ~~事项 3~~\n- [x] ~~事项 4~~\n- [x] ~~事项 5~~\n- [x] ~~事项 6~~",
+      "totalTodos": 6
+    },
+    {
+      "completedTodos": 7,
+      "dateKey": "2027-01-07",
+      "intensityLevel": 5,
+      "markdown": "- [x] ~~事项 1~~\n- [x] ~~事项 2~~\n- [x] ~~事项 3~~\n- [x] ~~事项 4~~\n- [x] ~~事项 5~~\n- [x] ~~事项 6~~\n- [x] ~~事项 7~~",
+      "totalTodos": 7
+    }
+  ]
+}
