@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -9,6 +10,35 @@ namespace LocalNote.Core;
 public static class Markdown
 {
     public static string Encode(IEnumerable<Entry> rows) => string.Join("\n", rows.Select(EncodeRow));
+
+    // The caller obtains overwrite consent in the save dialog. Never open an existing
+    // target for writing or let an alternate data stream bypass the .md restriction.
+    public static void WriteFile(string path, IEnumerable<Entry> rows)
+    {
+        if (!Path.IsPathFullyQualified(path) ||
+            !Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase) ||
+            Path.GetFileName(path).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new ArgumentException("请选择 .md 文件", nameof(path));
+
+        bool replace = File.Exists(path);
+        byte[] bytes = new UTF8Encoding(false, true).GetBytes(Encode(rows));
+        string temp = Path.Combine(Path.GetDirectoryName(path)!, $".localnote-{Guid.NewGuid():N}.tmp");
+        var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
+        {
+            using (stream)
+            {
+                stream.Write(bytes);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temp, path, overwrite: replace);
+        }
+        finally
+        {
+            try { File.Delete(temp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
 
     static string EncodeRow(Entry item)
     {

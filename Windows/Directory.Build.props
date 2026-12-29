@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
-    <Version>0.1.0-preview.1</Version>
+    <Version>0.1.0-preview.1.local.1</Version>
     <Authors>Sealdot</Authors>
     <Product>Local Note</Product>
     <DebugType>none</DebugType>

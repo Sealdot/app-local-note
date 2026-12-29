@@ -49,7 +49,9 @@ internal static partial class Checks
     static void NativeControls()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var view = new JournalWindow(work);
+        ExportControls();
+        bool pickerOpened = false;
+        var view = new JournalWindow(work, _ => { pickerOpened = true; return false; });
         view.OpenPanel();
         Pump();
         Require(view.IsVisible && new WindowInteropHelper(view).Handle != IntPtr.Zero, "WPF HWND");
@@ -128,6 +130,8 @@ internal static partial class Checks
         hold.Start();
         Dispatcher.PushFrame(delay);
         Require(view.Editor.Rows[1].Text != "拼音组合中", "timer must not commit IME pre-edit");
+        view.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Require(!pickerOpened && view.Editor.Rows[1].Text != "拼音组合中", "no export during IME pre-edit");
         Require(!view.Handle(Key.Enter,ModifierKeys.None) && !view.Handle(Key.ImeProcessed,ModifierKeys.None),
             "IME owns Enter while composing");
         TextCompositionManager.CompleteComposition(ime);
@@ -149,6 +153,7 @@ internal static partial class Checks
         Pump();
         Require(protectedView.Fields.Count == 0 && !protectedView.AddButton.IsVisible &&
             protectedView.BlankTitle.Text.Contains("无法读取"), "corrupt state");
+        Require(!protectedView.ExportButton.IsEnabled, "no export of an unreadable day");
         Capture(protectedView,"protected");
         Click(protectedView.Next);
         Require(protectedView.Date == scratch.AddDays(1), "other days accessible");

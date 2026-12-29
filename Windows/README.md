@@ -2,7 +2,15 @@
 
 [安装和使用 / Installation](INSTALL.md) · [验证范围 / Verification](ACCEPTANCE.md)
 
-**0.1.0-preview.1** targets Windows 11 x64. The tray host uses Windows Forms NotifyIcon and the editor uses WPF. It opens on request and keeps records offline. The UI is Simplified Chinese. The Mac version has its own build, version and distribution. The Windows preview reads daily JSON and has no Notion integration, sync, credentials, appearance preferences or telemetry.
+**0.1.0-preview.1.local.1** is a local Windows 11 x64 trial based on [0.1.0-preview.1](https://github.com/Sealdot/app-local-note/releases/tag/windows-v0.1.0-preview.1). The tray host uses Windows Forms NotifyIcon and the editor uses WPF. It opens on request and keeps records offline. The UI is Simplified Chinese. The Mac version has its own build, version and distribution. The Windows preview reads daily JSON and has no Notion integration, sync, credentials, appearance preferences or telemetry.
+
+## Export one day
+
+Choose a day on the calendar or with the arrows. **导出** saves the entire selected outline, including pending edits. **导出草稿** remains available after a save failure. Empty and unreadable days have no export, and the calendar hides the action. See [使用说明](INSTALL.md#导出一天的大纲).
+
+As in [Mac v0.3.0](https://github.com/Sealdot/app-local-note/tree/v0.3.0/Sources), the suggested file name is `yyyy-MM-dd.md`. The body is exactly `Markdown.Encode` in UTF-8 without a BOM, date heading or extra trailing newline. Row separators are LF. Embedded line breaks, tabs, spaces, escapes, checkbox states and strike markers keep the existing codec's representation. Copying an outline selection still uses CRLF and a structured in-memory format.
+
+The editor captures the current document before opening its owned save dialog. The panel stays open through deactivation, pausing any pending save timer until the dialog closes. Export writes a temporary sibling file, flushes it and renames it into place. It never calls the day store or clears a failed save. The save dialog requests overwrite confirmation. Keep the JSON directory for full backups.
 
 ## Reproduce the Windows build
 

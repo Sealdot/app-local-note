@@ -16,6 +16,10 @@ internal static partial class Checks
             new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit))
             .Cast<AutomationElement>().ToArray();
         Require(fields.Length == 8,"extracted WPF editor count");
+        var export = window.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.NameProperty, "导出 Markdown 文件"));
+        Require(export != null && export.Current.IsEnabled && export.TryGetCurrentPattern(InvokePattern.Pattern, out _),
+            "extracted Markdown export button");
         var value = (ValuePattern)fields[2].GetCurrentPattern(ValuePattern.Pattern);
         var check = window.FindFirst(TreeScope.Descendants,
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox));

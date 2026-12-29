@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -10,6 +11,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LocalNote.Core;
+using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 
 namespace LocalNote;
@@ -22,14 +24,14 @@ public partial class JournalWindow : Window
     internal Outline Editor { get; private set; } = null!;
     internal DateOnly Date { get; private set; }
     DateOnly lastToday = Day.Today, month;
-    bool overview, dirty, exiting, failed;
+    bool overview, dirty, exiting, failed, exporting;
     static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
     static Brush Ink(string color) => (Brush)new BrushConverter().ConvertFromString(color)!;
     static readonly Brush[] Levels = new[] {"#F2F5F8", "#DFEEFF", "#BCD9FD", "#82B8FA", "#276AC2", "#123E84" }
         .Select(Ink).ToArray();
     static Visibility ShowIf(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
 
-    internal JournalWindow(string dataRoot)
+    internal JournalWindow(string dataRoot, Func<SaveFileDialog, bool?>? showExportDialog = null)
     {
         root = dataRoot;
         InitializeComponent();
@@ -38,13 +40,14 @@ public partial class JournalWindow : Window
         AddButton.Click += (_, _) => AddRow();
         StartButton.Click += (_, _) => { if (file == null) Navigate(Date); else AddRow(); };
         Retry.Click += (_, _) => Flush();
+        ExportButton.Click += (_, _) => ExportDay(showExportDialog ?? (dialog => dialog.ShowDialog(this)));
         CalendarButton.Click += (_, _) => ShowCalendar(!overview);
         DateButton.Click += (_, _) => Navigate(Day.Today);
         Today.Click += (_, _) => Navigate(Day.Today);
         Previous.Click += (_, _) => Step(-1);
         Next.Click += (_, _) => Step(1);
         CloseButton.Click += (_, _) => Collapse();
-        Deactivated += (_, _) => { if (!exiting && IsVisible && !HasMenu) Collapse(); };
+        Deactivated += (_, _) => { if (!exiting && !exporting && IsVisible && !HasMenu) Collapse(); };
         Closing += (_, e) => { if (!exiting) { e.Cancel = true; Collapse(); } };
         PreviewKeyDown += OnKey;
         PreviewMouseMove += OnDrag;
@@ -70,6 +73,7 @@ public partial class JournalWindow : Window
 
     internal void OpenPanel(bool today = false)
     {
+        if (exporting) return;
         if (today || lastToday != Day.Today) Navigate(Day.Today);
         lastToday = Day.Today;
         if (!IsVisible)
@@ -99,7 +103,7 @@ public partial class JournalWindow : Window
 
     internal bool PrepareExit()
     {
-        if (!Flush()) return false;
+        if (exporting || !Flush()) return false;
         exiting = true;
         return true;
     }
@@ -121,6 +125,7 @@ public partial class JournalWindow : Window
 
     void Changed()
     {
+        ExportMessage.Visibility = Visibility.Collapsed;
         dirty = true;
         save.Stop();
         save.Start();
@@ -131,9 +136,14 @@ public partial class JournalWindow : Window
     {
         Dot.Fill = Ink(failed || file == null ? "#B64A25" : dirty ? "#AE7409" : "#208664");
         Retry.Visibility = ShowIf(failed);
+        ExportButton.IsEnabled = !overview && file != null && Editor.Rows.Length > 0;
+        ExportButton.Content = failed ? "导出草稿" : "导出";
+        ExportButton.ToolTip = file == null ? "记录无法读取，已暂停导出" :
+            Editor.Rows.Length == 0 ? "这一天还没有可导出的记录" :
+            $"将 {Day.Key(Date)} 的完整大纲导出为 Markdown 文件 (.md)";
         Status.Text = overview ? "每日完成数" : file == null ? "已保护原文件" :
             failed ? "保存失败，编辑已保留" : dirty ? "正在保存…" : "仅本地";
-        Status.ToolTip = failed ? "请检查磁盘空间、写入权限及外部改动。可先复制内容，重试成功后再切换或退出。" :
+        Status.ToolTip = failed ? "可先导出草稿。请检查磁盘空间、写入权限及外部改动，重试成功后再切换或退出。" :
             "离线保存在当前电脑";
         Progress.Text = "";
         if (!overview && !failed && file != null)
@@ -141,6 +151,50 @@ public partial class JournalWindow : Window
             var counts = Editor.Document.Counts;
             if (counts.Total > 0) Progress.Text = $"已完成 {counts.Completed} / {counts.Total}";
         }
+    }
+
+    void ExportDay(Func<SaveFileDialog, bool?> show)
+    {
+        if (exporting || !ExportButton.IsEnabled || composing != null) return;
+        // Snapshot the whole selected day before the modal dispatcher loop. The editor
+        // replaces its Day on edits, so the file name and contents always agree.
+        var day = Editor.Document;
+        bool pending = save.IsEnabled;
+        save.Stop();
+        exporting = true;
+        ExportMessage.Visibility = Visibility.Collapsed;
+        try
+        {
+            var dialog = new SaveFileDialog
+            {
+                Title = $"导出 {day.DateKey} 的大纲",
+                FileName = day.DateKey + ".md",
+                Filter = "Markdown 文件 (*.md)|*.md", DefaultExt = ".md", AddExtension = true,
+                OverwritePrompt = true, CheckPathExists = true, CreateTestFile = false,
+                AddToRecent = false, RestoreDirectory = true
+            };
+            if (show(dialog) != true) return;
+            Markdown.WriteFile(dialog.FileName, day.Items);
+            ExportMessage.Foreground = Ink("#18684F");
+            ExportMessage.Text = $"已导出 {day.DateKey} 的" + (failed ? "草稿" : "大纲");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or ExternalException)
+        {
+            ExportMessage.Foreground = Ink("#B64A25");
+            ExportMessage.Text = e switch
+            {
+                System.Text.EncoderFallbackException => "导出失败，文字中有无效字符，请检查后重试。",
+                ArgumentException => "导出失败，请选择以 .md 结尾的有效文件名。",
+                _ => "导出失败，请检查文件是否被占用，或换个可写的位置重试。"
+            };
+        }
+        finally
+        {
+            exporting = false;
+            if (pending && dirty) save.Start();
+        }
+        ExportMessage.Visibility = Visibility.Visible;
     }
 
     internal bool Navigate(DateOnly target)
@@ -183,6 +237,8 @@ public partial class JournalWindow : Window
         Today.Visibility = ShowIf(overview || Date != Day.Today);
         Calendar.Visibility = Legend.Visibility = ShowIf(overview);
         Scroll.Visibility = ShowIf(!overview);
+        ExportButton.Visibility = ShowIf(!overview);
+        ExportMessage.Visibility = Visibility.Collapsed;
         AddButton.Visibility = ShowIf(!overview && file != null);
         Blank.Visibility = ShowIf(!overview && Editor.Rows.Length == 0);
         SetStatus();

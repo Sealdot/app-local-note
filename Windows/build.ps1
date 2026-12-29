@@ -102,11 +102,12 @@ try {
     if (!$Package) {
         Invoke-LocalDotnet $tests (Join-Path $Output '验证 数据')
     } else {
+        $version = ([xml](Get-Content -LiteralPath 'Directory.Build.props' -Raw)).Project.PropertyGroup.Version
         $modes = @('self-contained')
         if ($AlsoFrameworkDependent) { $modes += 'framework-dependent' }
         foreach ($mode in $modes) {
             $self = ($mode -eq 'self-contained').ToString().ToLowerInvariant()
-            $name = 'LocalNote-Windows-0.1.0-preview.1-win-x64'
+            $name = "LocalNote-Windows-$version-win-x64"
             if ($mode -eq 'framework-dependent') { $name += '-framework' }
             $stage = Join-Path $Output "stage/$mode"
             Invoke-LocalDotnet publish Desktop/LocalNote.csproj -r win-x64 --self-contained $self -o $stage @common
