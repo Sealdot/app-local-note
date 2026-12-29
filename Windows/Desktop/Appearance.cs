@@ -158,6 +158,35 @@ public partial class JournalWindow
         RefreshAppearance();
     }
 
+    // Only share the button style. The compact daily checkbox template has no content
+    // presenter and would hide labels on review and restore choices.
+    internal void StyleTool(Window tool)
+    {
+        void Apply()
+        {
+            RefreshAppearance();
+            tool.Background = colors.Paper;
+            tool.Foreground = colors.Text;
+            foreach (string key in new[] { "ActionBrush", "OnAction", "ActionTint", "MainInk", "SecondaryInk",
+                "SurfaceBrush", "PageBrush", "DividerBrush" }) tool.Resources[key] = Resources[key];
+        }
+        Apply();
+        tool.Activated += (_, _) => Apply();
+        tool.Resources[typeof(Button)] = Resources[typeof(Button)];
+        foreach (var type in new[] { typeof(CheckBox), typeof(RadioButton), typeof(Expander), typeof(TextBox) })
+        {
+            var style = new Style(type);
+            style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("MainInk")));
+            if (type == typeof(TextBox))
+            {
+                style.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("SurfaceBrush")));
+                style.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension("DividerBrush")));
+                style.Setters.Add(new Setter(TextBox.CaretBrushProperty, new DynamicResourceExtension("MainInk")));
+            }
+            tool.Resources[type] = style;
+        }
+    }
+
     internal MenuItem AppearanceMenu()
     {
         var menu = new MenuItem { Header = "外观" };

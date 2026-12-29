@@ -29,8 +29,7 @@ internal class Companion : Window
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         FontFamily = owner.FontFamily;
         FontSize = 14;
-        Background = Brushes.White;
-        Foreground = owner.Foreground;
+        owner.StyleTool(this);
         var panel = new DockPanel { Margin = new Thickness(18,14,18,14) };
         Content = panel;
         DockPanel.SetDock(Toolbar, Dock.Top);
@@ -50,7 +49,7 @@ internal class Companion : Window
     internal void Message(string message) => Feedback.Text = message;
     protected static TextBlock Note(string text, double size = 13) => new()
     {
-        Text = text, TextWrapping = TextWrapping.Wrap, FontSize = size, Foreground = Brushes.DarkSlateGray,
+        Text = text, TextWrapping = TextWrapping.Wrap, FontSize = size,
         Margin = new Thickness(2,5,4,5), VerticalAlignment = VerticalAlignment.Center
     };
     protected static T NameOf<T>(T control, string name) where T : UIElement
@@ -70,10 +69,10 @@ internal class Companion : Window
         var button = new Button
         {
             Content = label, Padding = new Thickness(10,5,10,5), Margin = new Thickness(0,2,6,2),
-            Background = primary ? Brushes.RoyalBlue : Brushes.AliceBlue,
-            Foreground = primary ? Brushes.White : Brushes.MidnightBlue,
-            BorderBrush = primary ? Brushes.RoyalBlue : Brushes.LightSteelBlue
+            HorizontalContentAlignment = HorizontalAlignment.Center
         };
+        button.SetResourceReference(BackgroundProperty, primary ? "ActionBrush" : "ActionTint");
+        button.SetResourceReference(ForegroundProperty, primary ? "OnAction" : "MainInk");
         button.Click += (_, _) => action();
         return button;
     }

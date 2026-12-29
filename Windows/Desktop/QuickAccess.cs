@@ -166,6 +166,9 @@ internal sealed class QuickWindow : Window
     {
         this.journal = journal;
         this.restoreFocus = restoreFocus;
+        journal.StyleTool(this);
+        submit.SetResourceReference(BackgroundProperty, "ActionBrush");
+        submit.SetResourceReference(ForegroundProperty, "OnAction");
         Title = "快速记录";
         Width = 460; Height = 320; MinHeight = 270; MinWidth = 380;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;

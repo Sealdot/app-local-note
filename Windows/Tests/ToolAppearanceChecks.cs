@@ -1,0 +1,99 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using LocalNote.Core;
+
+namespace LocalNote.Tests;
+
+internal static partial class Checks
+{
+    static void ToolAppearanceChecks()
+    {
+        static void WaitFor(Task task)
+        {
+            var watch = Stopwatch.StartNew();
+            while (!task.IsCompleted && watch.ElapsedMilliseconds < 8000) { Pump(); Thread.Sleep(10); }
+            if (!task.IsCompleted) throw new TimeoutException("tool load");
+            task.GetAwaiter().GetResult();
+            Pump();
+        }
+        static void KeyOn(UIElement field, Key key)
+        {
+            var e = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(field)!, 0, key)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+            field.RaiseEvent(e);
+            Pump();
+        }
+
+        string root = Path.Combine(work, "切换与定位");
+        var day = Day.Today;
+        var rows = Enumerable.Range(0, 70).Select(i => new Entry { Kind = Kind.Checkbox,
+            Text = i == 0 ? "核对读书会名单" : i == 1 ? "核对读书会场地" : "后续安排 " + i }).ToArray();
+        DayFile.Open(root,day).Save(Day.Empty(day) with { Items = rows });
+        var view = new JournalWindow(root);
+        view.OpenPanel();
+        Pump();
+        Require(view.MoreButton.ContextMenu.Items.OfType<MenuItem>().Any(m => (string)m.Header == "外观"),
+            "appearance reachable in More");
+        view.ChangeAppearance(new(2,3,5));
+        view.ShowSearch();
+        var search = (SearchWindow)view.tool!;
+        search.Query.Text = "读书会";
+        WaitFor(search.Pending);
+        Require(search.Results?.Hits.Length == 2, "two distinct search hits");
+        Capture(search, "search-night");
+        KeyOn(search.Query, Key.Down);
+        Require(Keyboard.FocusedElement is Button, "arrow enters results");
+        KeyOn((UIElement)Keyboard.FocusedElement!, Key.Down);
+        KeyOn((UIElement)Keyboard.FocusedElement!, Key.Enter);
+        Require(!search.IsVisible && view.Fields[1].SelectionLength == 0 &&
+            view.Fields[1].CaretIndex == rows[1].Text.Length, "Enter places caret after the exact row");
+        Click(view.ReturnButton);
+        WaitFor(search.Pending);
+        Require(search.IsVisible && search.Query.Text == "读书会", "return preserves query");
+        search.Query.Text = "后续";
+        WaitFor(search.Pending);
+        Require(search.Results?.Hits.Length == 68, "all matches counted beyond first page");
+        KeyOn(search.Query, Key.Escape);
+        Require(search.IsVisible && search.Query.Text == "" && search.Results == null, "Escape clears before leaving");
+        search.Close();
+        view.ChangeAppearance(new(1,1,1));
+        string input = Path.Combine(Fixtures, "ArchiveV1");
+        var plan = Archive.Preview(Path.Combine(root, "days"), input);
+        // The fixed fixture dates may include today. Keep today's synthetic file in that case.
+        Archive.Restore(plan, []);
+        view.Navigate(Date("2026-12-18"));
+        view.ShowWeek();
+        var review = (ReviewWindow)view.tool!;
+        WaitFor(review.Pending);
+        var report = review.Draft;
+        report.Selection.Add(review.Review!.Rows.First().Key);
+        review.Generate(true);
+        review.Manuscript.Text = "Markdown 手稿";
+        review.Format.SelectedIndex = 1;
+        Require(review.Manuscript.Text == "" && report.HasContent, "hidden Markdown is still an unsaved draft");
+        review.Generate(true);
+        review.Manuscript.Text = "纯文本手稿";
+        review.Format.SelectedIndex = 0;
+        Require(review.Manuscript.Text == "Markdown 手稿", "Markdown edits survive toggling formats");
+        review.Close();
+        view.ShowWeek();
+        review = (ReviewWindow)view.tool!;
+        WaitFor(review.Pending);
+        review.Format.SelectedIndex = 1;
+        Require(review.Manuscript.Text == "纯文本手稿", "plain text survives closing the window");
+        report.Invalidate();
+        Require(report.Selection.Count == 0 && report.Text == "纯文本手稿" && report.Stale, "review after restore");
+        report.Reset();
+        Require(!report.HasContent && report.Selection.Count == 0, "clear both formats and selections");
+        review.Close();
+        view.PrepareExit();
+        view.Close();
+    }
+}

@@ -11,12 +11,24 @@ namespace LocalNote;
 internal sealed class ReportDraft
 {
     internal readonly HashSet<string> Selection = [];
-    internal string Text = "";
-    internal string? Basis;
+    // Each format is editable. Switching a combo box must not relabel or discard a manual draft.
+    readonly string[] texts = ["", ""];
+    readonly string?[] sources = new string?[2];
+    readonly bool[] stale = new bool[2];
     internal int Format;
     internal bool WithPaths = true;
-    internal bool Stale;
-    internal void Invalidate() { Stale = true; Selection.Clear(); }
+    internal string Text { get => texts[Format]; set => texts[Format] = value; }
+    internal string? Basis { get => sources[Format]; set => sources[Format] = value; }
+    internal bool Stale { get => stale[Format]; set => stale[Format] = value; }
+    internal bool HasContent => texts.Any(text => text.Length > 0);
+    internal void Invalidate() { Array.Fill(stale, true); Selection.Clear(); }
+    internal void Reset()
+    {
+        Array.Fill(texts, "");
+        Array.Clear(sources);
+        Array.Clear(stale);
+        Selection.Clear();
+    }
 }
 
 internal sealed class ReviewWindow : Companion
@@ -50,12 +62,25 @@ internal sealed class ReviewWindow : Companion
             ActionButton("复制当前稿", () => CopyText(Manuscript.Text)),
             ActionButton("清空草稿", () =>
             {
-                if (Confirm("清空本周临时周报？")) { Draft.Basis = null; Manuscript.Clear(); }
+                if (!Confirm("清空本周的 Markdown、纯文本草稿和已选行？")) return;
+                Draft.Reset();
+                Manuscript.Clear();
+                Render();
             }));
         Manuscript.Height = 140;
         Bottom.Children.Add(Manuscript);
         Filter.SelectionChanged += (_, _) => Render();
-        Format.SelectionChanged += (_, _) => { if (!loading) { Draft.Format = Format.SelectedIndex; Changed(); } };
+        Format.SelectionChanged += (_, _) =>
+        {
+            if (loading || Format.SelectedIndex < 0) return;
+            Draft.Format = Format.SelectedIndex;
+            loading = true;
+            Manuscript.Text = Draft.Text;
+            Manuscript.IsUndoEnabled = false;
+            Manuscript.IsUndoEnabled = true;
+            loading = false;
+            Changed();
+        };
         paths.Click += (_, _) => { Draft.WithPaths = paths.IsChecked == true; Changed(); };
         Manuscript.TextChanged += (_, _) => { if (!loading) { Draft.Text = Manuscript.Text; Changed(); } };
         Closed += (_, _) => generation++;
@@ -85,6 +110,8 @@ internal sealed class ReviewWindow : Companion
         Format.SelectedIndex = Draft.Format;
         paths.IsChecked = Draft.WithPaths;
         Manuscript.Text = Draft.Text;
+        Manuscript.IsUndoEnabled = false;
+        Manuscript.IsUndoEnabled = true;
         loading = false;
         Review = null;
         List.Children.Clear();

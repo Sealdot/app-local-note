@@ -112,9 +112,16 @@ public partial class JournalWindow
             if (i < 0) { caller.Message("记录已变化，请刷新。"); return false; }
             if (Editor.Reveal(i,i)) RenderRows(false);
             ClearSelection();
-            Position(new(i,0));
-            Fields[i].SelectAll();
-            Fields[i].BringIntoView();
+            // A lookup should never select all the text for destructive replacement by the next key.
+            Position(new(i, Fields[i].Text.Length));
+            var highlight = rows[i];
+            highlight.Background = colors.Selection;
+            void ClearHighlight(object sender, KeyboardFocusChangedEventArgs args)
+            {
+                ((TextBox)sender).LostKeyboardFocus -= ClearHighlight;
+                if (selection == null) highlight.Background = System.Windows.Media.Brushes.Transparent;
+            }
+            Fields[i].LostKeyboardFocus += ClearHighlight;
         }
         caller.Hide();
         ReturnButton.Content = "← 返回" + caller.Title;
@@ -164,7 +171,7 @@ public partial class JournalWindow
 
     bool ConfirmExit()
     {
-        if (!reports.Values.Any(d => d.Text.Length > 0) && quick?.HasDraft != true) return true;
+        if (!reports.Values.Any(d => d.HasContent) && quick?.HasDraft != true) return true;
         return MessageBox.Show("快记或周报仍有临时草稿。退出会丢弃这些内容，确定退出吗？",
             "退出 Local Note", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
     }
