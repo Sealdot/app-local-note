@@ -53,7 +53,7 @@ internal static partial class Checks
             using var child = Launch(runner,arguments);
             try
             {
-                if (!child.WaitForExit(90000)) throw new TimeoutException("private test process");
+                if (!child.WaitForExit(MeasureIdle ? 750000u : 90000u)) throw new TimeoutException("private test process");
                 string log = Path.Combine(work,"native.txt");
                 if (File.Exists(log)) Console.Write(File.ReadAllText(log));
                 if (child.ExitCode != 0) throw new Exception("Native test exit " + child.ExitCode);
@@ -77,7 +77,7 @@ internal static partial class Checks
         try
         {
             NativeControls();
-            if (args.Length == 5) Packaged(args[4]);
+            if (args.Length == 5) { Packaged(args[4]); CheckIdlePackage(args[4]); }
             File.WriteAllText(Path.Combine(work,"count.txt"),checks.ToString());
             return 0;
         }
