@@ -54,7 +54,11 @@ internal sealed class ReviewWindow : Companion
     internal readonly TextBox Manuscript = Input("周报草稿", true);
     internal readonly StackPanel List = new();
     readonly TextBlock title = Note("",16), summary = Note(""), count = Note("");
+    const int PageSize = 32;
     readonly ScrollViewer scroll;
+    JournalRow[] filtered = [];
+    int displayed;
+    Button? more;
     internal DateOnly Monday;
     internal WeekReview? Review;
     internal ReportDraft Draft = null!;
@@ -71,6 +75,11 @@ internal sealed class ReviewWindow : Companion
         Toolbar.Children.Add(summary);
         Bar(Toolbar, Filter, count);
         scroll = ScrollList(List);
+        scroll.ScrollChanged += (_, e) =>
+        {
+            if (e.VerticalChange > 0 && scroll.ScrollableHeight - scroll.VerticalOffset < 120 &&
+                more?.IsKeyboardFocusWithin != true) AppendPage();
+        };
         Body.Children.Add(scroll);
         Bar(Bottom, Format, paths, ActionButton("整理周报", () => Generate(false), true),
             ActionButton("复制当前稿", () => { if (CopyText(Manuscript.Text)) Draft.MarkCopied(); }),
@@ -138,6 +147,8 @@ internal sealed class ReviewWindow : Companion
         paths.IsChecked = Draft.WithPaths;
         DisplayDraft();
         Review = null;
+        filtered = [];
+        more = null;
         List.Children.Clear();
         count.Text = "";
         summary.Text = "正在读取本周记录…";
@@ -160,17 +171,28 @@ internal sealed class ReviewWindow : Companion
     {
         if (Review == null) return;
         List.Children.Clear();
-        var rows = Review.Filter((ReviewFilter)Filter.SelectedIndex, Draft.Selection).ToList();
-        if (rows.Count == 0) List.Children.Add(Note("这项筛选下没有记录。可以查看上周。"));
-        DateOnly? last = null;
-        foreach (var row in rows)
+        more = null;
+        filtered = Review.Filter((ReviewFilter)Filter.SelectedIndex, Draft.Selection).ToArray();
+        displayed = 0;
+        scroll.ScrollToTop();
+        if (filtered.Length == 0) List.Children.Add(Note("这项筛选下没有记录。可以查看上周。"));
+        AppendPage();
+        Changed();
+    }
+
+    // Keep the full week for filtering and reports. Build controls only as the user reaches them.
+    void AppendPage()
+    {
+        if (Review == null || displayed >= filtered.Length) return;
+        bool focusNext = more?.IsKeyboardFocusWithin == true;
+        if (more != null) { List.Children.Remove(more); more = null; }
+        int end = Math.Min(filtered.Length, displayed + PageSize);
+        for (; displayed < end; ++displayed)
         {
+            var row = filtered[displayed];
             var date = row.DayView.Date;
-            if (last != date)
-            {
+            if (displayed == 0 || filtered[displayed - 1].DayView.Date != date)
                 List.Children.Add(Note((Review.Future(row) ? "未来安排 · " : "") + Day.Key(date),15));
-                last = date;
-            }
             var panel = new DockPanel { Margin = new Thickness(0,3,0,3) };
             var go = NameOf(ActionButton("原文", () => JournalView.Locate(this,row,date)), "定位原文 " + row.Item.Text);
             DockPanel.SetDock(go, Dock.Right);
@@ -188,8 +210,13 @@ internal sealed class ReviewWindow : Companion
             pick.Unchecked += Select;
             panel.Children.Add(pick);
             List.Children.Add(panel);
+            if (focusNext) { focusNext = false; pick.Focus(); pick.BringIntoView(); }
         }
-        Changed();
+        if (displayed < filtered.Length)
+        {
+            more = ActionButton($"显示更多 · {displayed} / {filtered.Length}", AppendPage);
+            List.Children.Add(more);
+        }
     }
 
     string Basis() => $"{Review!.Version}:{Draft.WithPaths}:{string.Join(",", Draft.Selection.Order())}";

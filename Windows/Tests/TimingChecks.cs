@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using LocalNote.Core;
 
@@ -65,7 +66,8 @@ internal static partial class Checks
             view.ShowWeek();
             var week = (ReviewWindow)view.tool!;
             UntilRendered(week.Pending);
-            if (week.Review!.Rows.Length != 280) throw new InvalidOperationException("missing review rows");
+            if (week.Review!.Rows.Length != 280 || week.List.Children.OfType<DockPanel>().Count() != 32)
+                throw new InvalidOperationException("first review page unavailable");
         }, () => view.tool!.Close());
 
         view.OpenPanel();

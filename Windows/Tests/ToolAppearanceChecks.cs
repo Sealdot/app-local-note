@@ -69,6 +69,28 @@ internal static partial class Checks
         KeyOn(search.Query, Key.Escape);
         Require(search.IsVisible && search.Query.Text == "" && search.Results == null, "Escape clears before leaving");
         search.Close();
+        view.ShowWeek();
+        var pages = (ReviewWindow)view.tool!;
+        WaitFor(pages.Pending);
+        CheckBox[] Choices() => pages.List.Children.OfType<DockPanel>()
+            .Select(p => p.Children.OfType<CheckBox>().Single()).ToArray();
+        Require(pages.Review!.Rows.Length == 70 && Choices().Length == 32, "first review page");
+        Choices()[0].IsChecked = true;
+        var scroller = (ScrollViewer)LogicalTreeHelper.GetParent(pages.List);
+        scroller.ScrollToEnd();
+        Pump();
+        Require(Choices().Length >= 64, "scroll loads next review rows");
+        if (Choices().Length < 70) Click(pages.List.Children.OfType<Button>().Single());
+        Require(Choices().Length == 70 && pages.List.Children.OfType<TextBlock>().Count() == 1,
+            "no rows skipped and no duplicate date headers");
+        Choices()[69].IsChecked = true;
+        pages.Filter.SelectedIndex = (int)ReviewFilter.Chosen;
+        pages.Generate(true);
+        Require(Choices().Length == 2 && pages.Manuscript.Text.Contains(rows[0].Text) &&
+            pages.Manuscript.Text.Contains(rows[69].Text) && !pages.Manuscript.Text.Contains(rows[1].Text),
+            "selected-only report across review pages");
+        pages.Draft.Reset();
+        pages.Close();
         view.ChangeAppearance(new(1,1,1));
         string input = Path.Combine(Fixtures, "ArchiveV1");
         var plan = Archive.Preview(Path.Combine(root, "days"), input);
