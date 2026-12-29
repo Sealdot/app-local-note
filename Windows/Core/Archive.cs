@@ -115,10 +115,7 @@ public static class Archive
     {
         try
         {
-            ReadOnlySpan<byte> bytes = raw;
-            if (bytes.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[3..];
-            var day = JsonSerializer.Deserialize<Day>(bytes, Day.Json) ?? throw new JsonException();
-            day.Check(Date(key));
+            var day = Day.Decode(raw, Date(key));
             if (day.Other?.TryGetValue("schemaVersion", out var version) == true &&
                 (version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int n) || n != 1))
                 throw new JsonException("不支持的日文件版本。");

@@ -23,7 +23,8 @@ public partial class JournalWindow
     Caret? drag;
     bool dragging;
     SpanRows? selection;
-    bool HasMenu => Fields.Any(x => x.ContextMenu?.IsOpen == true);
+    bool HasMenu => MoreButton.ContextMenu?.IsOpen == true || CalendarButton.ContextMenu?.IsOpen == true ||
+        Fields.Any(x => x.ContextMenu?.IsOpen == true);
     internal SpanRows Range
     {
         get
@@ -37,7 +38,7 @@ public partial class JournalWindow
 
     void AddRow()
     {
-        if (file == null || overview) return;
+        if (file == null || overview || busy || composing != null) return;
         CommitComposition();
         Apply(Editor.Add());
     }
@@ -62,11 +63,11 @@ public partial class JournalWindow
         Blank.Visibility = ShowIf(Editor.Rows.Length == 0);
         if (Editor.Rows.Length == 0)
         {
-            BlankTitle.Text = file == null ? "暂时无法读取这一天" : Date == Day.Today ? "今天想完成什么？" : "这一天还没有记录";
-            BlankHint.Text = file == null ? "原文件保持不变。请检查访问权限或从备份恢复，其他日期仍可使用。" :
-                "按 Enter 继续添加，按 Tab 拆成小步骤";
+            BlankTitle.Text = recoveryFailure != null ? "上次恢复未完成" : file == null ? "暂时无法读取这一天" : Date == Day.Today ? "今天想完成什么？" : "这一天还没有记录";
+            BlankHint.Text = recoveryFailure ?? (file == null ? "原文件保持不变。请检查访问权限或从备份恢复，其他日期仍可使用。" :
+                "按 Enter 继续添加，按 Tab 拆成小步骤");
             BlankIcon.Text = file == null ? "\uE7BA" : "\uE9D5";
-            StartButton.Content = file == null ? "重新读取" : "写下第一项";
+            StartButton.Content = recoveryFailure != null ? "重试回滚" : file == null ? "重新读取" : "写下第一项";
             if (focus) StartButton.Focus();
             return;
         }
@@ -81,6 +82,7 @@ public partial class JournalWindow
         var line = new Border { Child = container, CornerRadius = new CornerRadius(5),
             Padding = new Thickness(Math.Min(item.Depth, 9) * 25, 0, 6, 0), Background = Brushes.Transparent };
         rows.Add(line);
+        line.Visibility = ShowIf(!Editor.Hidden(i));
         Lines.Children.Add(line);
         FrameworkElement mark;
         if (item.Kind == Kind.Checkbox)
@@ -101,6 +103,13 @@ public partial class JournalWindow
         mark.Height = 37;
         mark.VerticalAlignment = VerticalAlignment.Top;
         container.Children.Add(mark);
+        if (Editor.Folded(i))
+        {
+            var expand = new Button { Content = $"展开 {Editor.Descendants(i)} 项", FontSize = 12 };
+            DockPanel.SetDock(expand, Dock.Right);
+            expand.Click += (_, _) => Fold(i);
+            container.Children.Add(expand);
+        }
         var field = new TextBox
         {
             Foreground = item.Struck ? colors.Secondary : colors.Text, CaretBrush = colors.Text,
@@ -178,6 +187,7 @@ public partial class JournalWindow
     {
         if (Fields.Count == 0) return;
         active = Math.Clamp(at.Row, 0, Fields.Count - 1);
+        while (active > 0 && Editor.Hidden(active)) active--;
         var target = Fields[active];
         target.Focus();
         target.CaretIndex = Math.Clamp(at.Offset, 0, target.Text.Length);
@@ -187,28 +197,62 @@ public partial class JournalWindow
     ContextMenu RowMenu(int i)
     {
         var menu = new ContextMenu { FontFamily = FontFamily, FontSize = 13 };
-        void Option(string title, Action action, string shortcut = "")
+        void Option(string title, Action action, string shortcut = "", bool enabled = true)
         {
-            var opt = new MenuItem { Header = title, InputGestureText = shortcut };
-            opt.Click += (_, _) => action();
+            var opt = new MenuItem { Header = title, InputGestureText = shortcut, IsEnabled = enabled };
+            opt.Click += (_, _) => { if (!busy && composing == null) action(); };
             menu.Items.Add(opt);
         }
         Caret Here() => new(i, Fields[i].SelectionStart);
+        bool single = selection == null && Fields[i].SelectionLength == 0 && composing == null;
+        if (Date < Day.Today && CarryPlan.Eligible(Editor.Rows[i]))
+            Option("续做到今天…", () => ShowCarry(i), enabled: single);
+        if (Editor.Descendants(i) > 0)
+            Option(Editor.Folded(i) ? "展开子项" : "折叠已完成组", () => Fold(i), "Ctrl+.",
+                single && (Editor.Folded(i) || Editor.CanFold(i)));
+        Option("整组上移", () => MoveBranch(i,-1), "Alt+↑", single && Editor.Sibling(i,-1) >= 0);
+        Option("整组下移", () => MoveBranch(i,1), "Alt+↓", single && Editor.Sibling(i,1) >= 0);
+        menu.Items.Add(new Separator());
         Option("复制", () => CopyClipboard(false), "Ctrl+C");
         Option("剪切", () => CopyClipboard(true), "Ctrl+X");
         Option("粘贴", PasteClipboard, "Ctrl+V");
         menu.Items.Add(new Separator());
         if (Editor.Rows[i].Kind == Kind.Checkbox) Option("切换完成状态", () => Apply(Editor.Toggle(Here())), "Ctrl+Enter");
         Option("切换删除线", () => Apply(Editor.Strike(Range)), "Ctrl+Shift+S");
-        Option("增加缩进", () => Apply(Editor.Shift(Here(), 1)), "Tab");
-        Option("减少缩进", () => Apply(Editor.Shift(Here(), -1)), "Shift+Tab");
+        Option("增加缩进", () => { if (!RevealSelection()) Apply(Editor.Shift(Here(), 1)); }, "Tab");
+        Option("减少缩进", () => { if (!RevealSelection()) Apply(Editor.Shift(Here(), -1)); }, "Shift+Tab");
         menu.Items.Add(new Separator());
         foreach (var (title, kind) in new[] { ("待办",Kind.Checkbox), ("编号",Kind.Numbered),
                                             ("项目符号",Kind.Bullet), ("正文",Kind.Text) })
             Option((Editor.Rows[i].Kind == kind ? "✓  " : "     ") + title, () => Apply(Editor.ChangeKind(Here(), kind)));
         menu.Items.Add(new Separator());
-        Option(selection == null ? "删除当前行" : "删除选区", () => Apply(Editor.Delete(selection ?? Whole(i,i))));
+        Option(selection == null ? "删除当前行" : "删除选区", () =>
+        { if (!RevealSelection()) Apply(Editor.Delete(selection ?? Whole(i,i))); });
         return menu;
+    }
+
+    internal void Fold(int i)
+    {
+        if (composing != null || selection != null || Fields[i].SelectionLength != 0 || !Editor.ToggleFold(i)) return;
+        int offset = Fields[i].CaretIndex;
+        RenderRows(false);
+        Position(new(i, offset));
+    }
+
+    void MoveBranch(int i, int direction)
+    {
+        if (composing == null && selection == null && Fields[i].SelectionLength == 0)
+            Apply(Editor.Move(new(i, Fields[i].CaretIndex), direction));
+    }
+
+    bool RevealSelection()
+    {
+        var range = Range;
+        if (Fields.Count == 0 || !Editor.Reveal(range.Start.Row, range.End.Row)) return false;
+        RenderRows(false);
+        Position(range.Start);
+        Status.Text = "已展开，请核对后操作";
+        return true;
     }
 
     SpanRows Whole(int a, int b)
@@ -230,6 +274,14 @@ public partial class JournalWindow
 
     internal void SelectTo(int start, int end, SpanRows? partial = null)
     {
+        if (Editor.Reveal(Math.Min(start,end), Math.Max(start,end)))
+        {
+            if (Mouse.Captured == Lines) Mouse.Capture(null);
+            RenderRows(false);
+            Position(new(start,0));
+            Status.Text = "已展开，请重新选择";
+            return;
+        }
         ClearSelection();
         anchor = start;
         var range = partial ?? Whole(start, end);
@@ -276,7 +328,8 @@ public partial class JournalWindow
         if (y < 10) Scroll.LineUp();
         if (y > Scroll.ActualHeight - 10) Scroll.LineDown();
         int i = 0;
-        while (i < Fields.Count - 1 && e.GetPosition(Fields[i]).Y > Fields[i].ActualHeight) ++i;
+        while (i < Fields.Count - 1 && (!Fields[i].IsVisible || e.GetPosition(Fields[i]).Y > Fields[i].ActualHeight)) ++i;
+        while (i > 0 && !Fields[i].IsVisible) --i;
         if (!dragging && i == from.Row) return;
         e.Handled = true;
         if (!dragging) { Mouse.Capture(Lines); dragging = true; }
@@ -297,7 +350,9 @@ public partial class JournalWindow
 
     void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.ImeProcessed || composing != null) return;
+        if (busy || e.Key == Key.ImeProcessed || composing != null) return;
+        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+        { e.Handled = true; ShowSearch(); return; }
         if (e.Key == Key.Escape)
         {
             if (overview) ShowCalendar(false);
@@ -316,15 +371,20 @@ public partial class JournalWindow
             return;
         }
         if (e.OriginalSource is not TextBox && selection == null) return;
-        e.Handled = Handle(e.Key, modifiers);
+        e.Handled = Handle(e.Key == Key.System ? e.SystemKey : e.Key, modifiers);
     }
 
     internal bool Handle(Key key, ModifierKeys mods)
     {
-        if (Fields.Count == 0 || composing != null || key == Key.ImeProcessed) return false;
+        if (Fields.Count == 0 || busy || composing != null || key == Key.ImeProcessed) return false;
         var range = Range;
         var pos = range.Start;
         bool shift = mods.HasFlag(ModifierKeys.Shift);
+        if (mods == ModifierKeys.Alt && key is Key.Up or Key.Down)
+        { MoveBranch(active, key == Key.Up ? -1 : 1); return true; }
+        if (mods == ModifierKeys.Control && key == Key.OemPeriod) { Fold(active); return true; }
+        if ((key is Key.Delete or Key.Back or Key.Tab || shift && key is Key.Up or Key.Down) && RevealSelection())
+            return true;
         if (mods.HasFlag(ModifierKeys.Control))
         {
             switch (key)
@@ -355,7 +415,7 @@ public partial class JournalWindow
             case Key.Tab: Apply(Editor.Shift(pos, shift ? -1 : 1)); return true;
             case Key.Back when Fields[active].Text.Length == 0: Apply(Editor.EmptyBackspace(active)); return true;
             case Key.Up: case Key.Down:
-                int next = Math.Clamp(active + (key == Key.Down ? 1 : -1), 0, Fields.Count - 1);
+                int next = Editor.Adjacent(active, key == Key.Down ? 1 : -1);
                 if (shift) SelectTo(anchor ?? active, next);
                 else { ClearSelection(); Position(new(next, pos.Offset)); }
                 return true;
@@ -383,6 +443,7 @@ public partial class JournalWindow
 
     void CopyClipboard(bool cut)
     {
+        if (RevealSelection()) return;
         try
         {
             var range = Range;
@@ -396,6 +457,7 @@ public partial class JournalWindow
 
     void PasteClipboard()
     {
+        if (RevealSelection()) return;
         try { if (Clipboard.GetDataObject() is { } data) PasteData(data); }
         catch (ExternalException) { Status.Text = "剪贴板忙，请重试"; }
     }

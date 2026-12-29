@@ -26,18 +26,26 @@ public partial class JournalWindow : Window
     DateOnly lastToday = Day.Today, month;
     bool overview, dirty, exiting, failed, exporting;
     static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
-    static Brush Ink(string color) => (Brush)new BrushConverter().ConvertFromString(color)!;
     static Visibility ShowIf(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
 
-    internal JournalWindow(string dataRoot, Func<SaveFileDialog, bool?>? showExportDialog = null)
+    internal JournalWindow(string dataRoot, Func<SaveFileDialog, bool?>? showExportDialog = null,
+        string? recoveryError = null, QuickAccess? quickAccess = null)
     {
         root = dataRoot;
+        recoveryFailure = recoveryError;
+        quick = quickAccess;
         InitializeComponent();
         InitializeAppearance();
+        InstallActions();
         // A timer from a preceding edit must never end a live IME composition.
         save.Tick += (_, _) => { if (composing == null) Flush(); };
         AddButton.Click += (_, _) => AddRow();
-        StartButton.Click += (_, _) => { if (file == null) Navigate(Date); else AddRow(); };
+        StartButton.Click += async (_, _) =>
+        {
+            if (Locked) await RetryRecovery();
+            else if (file == null) Navigate(Date);
+            else AddRow();
+        };
         Retry.Click += (_, _) => Flush();
         ExportButton.Click += (_, _) => ExportDay(showExportDialog ?? (dialog => dialog.ShowDialog(this)));
         CalendarButton.Click += (_, _) => ShowCalendar(!overview);
@@ -46,7 +54,7 @@ public partial class JournalWindow : Window
         Previous.Click += (_, _) => Step(-1);
         Next.Click += (_, _) => Step(1);
         CloseButton.Click += (_, _) => Collapse();
-        Deactivated += (_, _) => { if (!exiting && !exporting && IsVisible && !HasMenu) Collapse(); };
+        Deactivated += (_, _) => { if (!exiting && !exporting && IsVisible && !HasMenu && !ToolOpen) Collapse(); };
         Closing += (_, e) => { if (!exiting) { e.Cancel = true; Collapse(); } };
         PreviewKeyDown += OnKey;
         PreviewMouseMove += OnDrag;
@@ -72,7 +80,8 @@ public partial class JournalWindow : Window
 
     internal void OpenPanel(bool today = false)
     {
-        if (exporting) return;
+        if (exporting || busy) return;
+        if (tool?.IsVisible == true) { tool.Activate(); return; }
         if (today || lastToday != Day.Today) Navigate(Day.Today);
         lastToday = Day.Today;
         if (!IsVisible)
@@ -102,7 +111,7 @@ public partial class JournalWindow : Window
 
     internal bool PrepareExit()
     {
-        if (exporting || !Flush()) return false;
+        if (exporting || busy || !Flush() || !ConfirmExit()) return false;
         exiting = true;
         return true;
     }
@@ -112,6 +121,7 @@ public partial class JournalWindow : Window
         save.Stop();
         CommitComposition();
         if (!dirty) return true;
+        if (busy || recoveryFailure != null) return false;
         try
         {
             file!.Save(Editor.Document);
@@ -136,11 +146,12 @@ public partial class JournalWindow : Window
         Dot.Fill = failed || file == null ? colors.Warning : dirty ? colors.Pending : colors.Success;
         Retry.Visibility = ShowIf(failed);
         ExportButton.IsEnabled = !overview && file != null && Editor.Rows.Length > 0;
-        ExportButton.Content = failed ? "导出草稿" : "导出";
+        ExportButton.Header = failed ? "导出草稿为 Markdown…" : "导出当天为 Markdown…";
+        CopyDayButton.IsEnabled = ExportButton.IsEnabled;
         ExportButton.ToolTip = file == null ? "记录无法读取，已暂停导出" :
             Editor.Rows.Length == 0 ? "这一天还没有可导出的记录" :
             $"将 {Day.Key(Date)} 的完整大纲导出为 Markdown 文件 (.md)";
-        Status.Text = overview ? "每日完成数" : file == null ? "已保护原文件" :
+        Status.Text = recoveryFailure != null ? "恢复受阻，已锁定写入" : overview ? "每日完成数" : file == null ? "已保护原文件" :
             failed ? "保存失败，编辑已保留" : dirty ? "正在保存…" : "仅本地";
         Status.ToolTip = failed ? "可先导出草稿。请检查磁盘空间、写入权限及外部改动，重试成功后再切换或退出。" :
             "离线保存在当前电脑";
@@ -198,11 +209,22 @@ public partial class JournalWindow : Window
 
     internal bool Navigate(DateOnly target)
     {
-        if (!Flush()) return false;
+        if (busy || exporting || !Flush()) return false;
+        if (file != null && Date != target && retained.ContainsKey(Date))
+            retained[Date] = (Editor, file.Revision);
         Date = target;
-        try { file = DayFile.Open(root, Date); }
+        try { file = recoveryFailure == null ? DayFile.Open(root, Date) : null; }
         catch (Exception e) when (DayFile.IsStorageError(e)) { file = null; }
-        Editor = new(file?.Saved ?? Day.Empty(Date));
+        if (file != null && retained.TryGetValue(Date, out var state) && state.Revision == file.Revision)
+        {
+            Editor = state.Editor;
+            if (Editor.Rows.Length > 0) Editor.Reveal(0, Editor.Rows.Length - 1);
+        }
+        else
+        {
+            retained.Remove(Date);
+            Editor = new(file?.Saved ?? Day.Empty(Date));
+        }
         ShowCalendar(false);
         RenderRows(false);
         Scroll.ScrollToTop();
@@ -237,6 +259,7 @@ public partial class JournalWindow : Window
         Calendar.Visibility = Legend.Visibility = ShowIf(overview);
         Scroll.Visibility = ShowIf(!overview);
         ExportButton.Visibility = ShowIf(!overview);
+        CalendarButton.IsEnabled = recoveryFailure == null;
         ExportMessage.Visibility = Visibility.Collapsed;
         AddButton.Visibility = ShowIf(!overview && file != null);
         Blank.Visibility = ShowIf(!overview && Editor.Rows.Length == 0);
@@ -245,7 +268,7 @@ public partial class JournalWindow : Window
 
     void ShowCalendar(bool visible)
     {
-        if (!Flush()) return;
+        if (busy || !Flush() || visible && recoveryFailure != null) return;
         overview = visible;
         if (visible)
         {
@@ -262,19 +285,19 @@ public partial class JournalWindow : Window
         foreach (var value in Day.Month(month))
         {
             if (value is not DateOnly date) { Cells.Children.Add(new Border()); continue; }
-            Activity? stats;
-            try { stats = date == Date ? file == null ? null : Editor.Document.Counts : DayFile.Open(root, date).Saved.Counts; }
-            catch (Exception e) when (DayFile.IsStorageError(e)) { stats = null; }
+            var document = date == Date ? file == null ? null : Editor.Document : Snapshot.Read(root, date).Document;
+            Activity? stats = document?.Counts;
+            bool notes = stats?.Total == 0 && document!.Items.Any(row => !string.IsNullOrWhiteSpace(row.Text));
 
             int level = stats?.Level ?? 0;
-            string detail = stats == null ? "无法读取，已保护" : $"已完成 {stats.Value.Completed} / {stats.Value.Total}";
+            string detail = stats == null ? "无法读取，已保护" : notes ? "仅记录" : $"已完成 {stats.Value.Completed} / {stats.Value.Total}";
             var title = $"{Day.Key(date)}  {detail}";
             var content = new StackPanel();
             Brush color = date.Month != month.Month && level == 0 ? colors.Secondary : colors.LevelText[level];
             var number = Label(date.Day.ToString(), 15, color);
             number.FontWeight = date == Date || date == Day.Today ? FontWeights.Bold : FontWeights.Medium;
             content.Children.Add(number);
-            content.Children.Add(Label(stats == null ? "!" : stats.Value.Total == 0 ? "" :
+            content.Children.Add(Label(stats == null ? "!" : notes ? "•" : stats.Value.Total == 0 ? "" :
                 $"{stats.Value.Completed}/{stats.Value.Total}", 11, stats == null ? colors.Warning : color));
             var cell = new Button
             {

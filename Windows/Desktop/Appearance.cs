@@ -129,8 +129,6 @@ public partial class JournalWindow
     {
         Preferences = Appearance.Load(root);
         RefreshAppearance();
-        DateButton.ContextMenu = new ContextMenu();
-        DateButton.ContextMenu.Items.Add(AppearanceMenu());
         Activated += (_, _) => { if (Preferences.Mode == 0) RefreshAppearance(); };
     }
 
