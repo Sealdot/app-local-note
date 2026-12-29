@@ -45,6 +45,13 @@ internal static partial class Checks
             "- [x] ~~同步灰度发布计划~~", "保留旧入口，首周观察反馈",
             "- [ ] 灰度发布\n\t- [x] ~~核对名单~~\n\t- [ ] 确认上线时间\n\t私人备注：周一先单独问小林"];
         var first = Date("2026-12-14");
+        var week = new WeekReview(Journal.Week(Path.Combine(Fixtures,"ArchiveV1"),first),first.AddDays(6));
+        var selected = week.Rows.Where(r => r.Item.Text is "核对名单" or "确认上线时间").Select(r => r.Key).ToHashSet();
+        var expectedReport = "## 12/14–12/20 工作回顾\n### 12/18 周五\n- 灰度发布\n  - [x] 核对名单\n  - [ ] 确认上线时间";
+        Require(selected.Count == 2 && week.Report(selected,true,true) == expectedReport,
+            "Swift report with two siblings, a single parent and no private note");
+        Require(week.Report(selected,false,false) == "12/14–12/20 工作回顾\n12/18 周五\n✓ 核对名单\n○ 确认上线时间",
+            "plain report without titles removes path indentation");
         var files = Archive.Export(Path.Combine(Fixtures,"ArchiveV1","days"),Profile("跨端导出"),first,first.AddDays(6));
         for (int i = 0; i < expected.Length; i++)
         {
@@ -145,9 +152,9 @@ internal static partial class Checks
         var review = new WeekReview(Journal.Week(root,monday),monday);
         HashSet<string> selection = [hit.Key];
         string publish = review.Report(selection,false,false);
-        Require(publish == "2026-12-28\r\n公开行动" && !publish.Contains("私密") && !publish.Contains(hit.Item.Id),
+        Require(publish == "2026/12/28–2027/1/3 工作回顾\n12/28 周一\n○ 公开行动" && !publish.Contains("私密") && !publish.Contains(hit.Item.Id),
             "privacy: exact shared text");
-        Require(review.Report(selection,true,false) == "## 2026-12-28\r\n- [ ] 公开行动","Markdown report");
+        Require(review.Report(selection,true,false) == "## 2026/12/28–2027/1/3 工作回顾\n### 12/28 周一\n- [ ] 公开行动","Markdown report");
         var nextPlan = CarryPlan.Create(root,Snapshot.Read(root,monday),Snapshot.Read(root,tuesday),
             new Dictionary<int,string>{{1,"跟进一次"}},false);
         var second = DayFile.Open(root,tuesday);
@@ -165,8 +172,12 @@ internal static partial class Checks
         Require(!review.Filter(ReviewFilter.Pending,selection).Any() &&
             review.Filter(ReviewFilter.Done,selection).Single().DayView.Date==tuesday, "latest weekly state only");
         Require(review.Filter(ReviewFilter.All,selection).Count()==7 &&
-            review.Rows.Count(review.Future)==3 && review.Filter(ReviewFilter.Notes,selection).Count()==3,
+            review.Rows.Count(review.Future)==3 && review.Filter(ReviewFilter.Notes,selection).Count()==2,
             "all rows and future groups");
+        var planKeys = review.Rows.Where(review.Future).Select(row => row.Key).ToHashSet();
+        var future = review.Report(planKeys,true,false);
+        Require(future.Contains("### 12/30 周三 · 安排") && future.Contains("- [ ] ~~手划~~") &&
+            future.Contains("- 资料") && !future.Contains("公开行动"), "future plans require explicit selection");
         var earlier = new WeekReview(Journal.Week(root,friday),tuesday);
         Require(earlier.Filter(ReviewFilter.Pending,selection).Count()==2 &&
             earlier.Days.Any(d=>d.Error!=null),"later week cannot rewrite history");

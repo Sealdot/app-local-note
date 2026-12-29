@@ -28,8 +28,8 @@ internal sealed class ReportDraft
     internal void MarkCopied() => unsent[Format] = false;
     internal void Build(WeekReview week, string basis)
     {
-        texts[0] = week.Report(Selection, true, WithPaths);
-        texts[1] = week.Report(Selection, false, WithPaths);
+        texts[0] = week.Report(Selection, true, WithPaths).ReplaceLineEndings("\r\n");
+        texts[1] = week.Report(Selection, false, WithPaths).ReplaceLineEndings("\r\n");
         Array.Clear(unsent);
         Basis = basis;
         Stale = false;
@@ -53,6 +53,7 @@ internal sealed class ReviewWindow : Companion
     readonly CheckBox paths = new() { Content = "带父标题", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(5) };
     internal readonly TextBox Manuscript = Input("周报草稿", true);
     internal readonly StackPanel List = new();
+    readonly Button generate;
     readonly TextBlock title = Note("",16), summary = Note(""), count = Note("");
     const int PageSize = 32;
     readonly ScrollViewer scroll;
@@ -81,7 +82,8 @@ internal sealed class ReviewWindow : Companion
                 more?.IsKeyboardFocusWithin != true) AppendPage();
         };
         Body.Children.Add(scroll);
-        Bar(Bottom, Format, paths, ActionButton("整理周报", () => Generate(false), true),
+        generate = ActionButton("整理周报", () => Generate(false), true);
+        Bar(Bottom, Format, paths, generate,
             ActionButton("复制当前稿", () => { if (CopyText(Manuscript.Text)) Draft.MarkCopied(); }),
             ActionButton("清空草稿", () =>
             {
@@ -151,6 +153,7 @@ internal sealed class ReviewWindow : Companion
         more = null;
         List.Children.Clear();
         count.Text = "";
+        generate.IsEnabled = false;
         summary.Text = "正在读取本周记录…";
         Pending = Refresh(++generation, Monday, JournalView.Root, JournalView.Draft);
     }
@@ -222,6 +225,7 @@ internal sealed class ReviewWindow : Companion
     string Basis() => $"{Review!.Version}:{Draft.WithPaths}:{string.Join(",", Draft.Selection.Order())}";
     void Changed()
     {
+        generate.IsEnabled = Review != null && Draft.Selection.Count > 0;
         count.Text = $"已选 {Draft.Selection.Count} 项";
         if (Review == null) return;
         bool changed = Draft.Stale || Draft.HasContent && Basis() != Draft.Basis;

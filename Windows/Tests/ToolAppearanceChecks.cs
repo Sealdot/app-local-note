@@ -105,7 +105,7 @@ internal static partial class Checks
         review.Generate(true);
         review.Manuscript.Text = "Markdown 手稿";
         review.Format.SelectedIndex = 1;
-        Require(review.Manuscript.Text == review.Review!.Report(report.Selection, false, true) &&
+        Require(review.Manuscript.Text == review.Review!.Report(report.Selection, false, true).ReplaceLineEndings("\r\n") &&
             report.HasUnsentEdits, "plain text generated separately from Markdown edits");
         review.Manuscript.Text = "纯文本手稿";
         review.Format.SelectedIndex = 0;

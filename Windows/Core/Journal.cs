@@ -31,7 +31,8 @@ public sealed record Snapshot(DateOnly Date, Day? Document, string Revision, str
         {
             var item = Document.Items[i];
             while (path.TryPeek(out int p) && Document.Items[p].Depth >= item.Depth) path.Pop();
-            if (!string.IsNullOrWhiteSpace(item.Text)) yield return new(this, i, path.Reverse().ToArray());
+            if (string.IsNullOrWhiteSpace(item.Text)) continue;
+            yield return new(this, i, path.Reverse().ToArray());
             path.Push(i);
         }
     }
@@ -146,26 +147,51 @@ public sealed class WeekReview(Snapshot[] days, DateOnly today)
         {
             ReviewFilter.Done => !Future(r) && r.Item.Kind == Kind.Checkbox && r.Item.Checked,
             ReviewFilter.Pending => !Future(r) && r.Pending && last.Contains(r.Key),
-            ReviewFilter.Notes => r.Item.Kind != Kind.Checkbox,
+            ReviewFilter.Notes => !Future(r) && r.Item.Kind != Kind.Checkbox,
             ReviewFilter.Chosen => selection.Contains(r.Key),
             _ => true
         });
     }
 
+    // Matching Mac reports are readable excerpts. Daily Markdown uses a separate encoder.
     public string Report(ISet<string> selection, bool markdown, bool includeParents)
     {
-        List<string> lines = [];
+        if (Days.Length == 0) return "";
+        bool year = Days[0].Date.Year != Days[^1].Date.Year;
+        string Short(DateOnly date) => (year ? $"{date.Year:D4}/" : "") + $"{date.Month}/{date.Day}";
+        var lines = new List<string>
+        {
+            (markdown ? "## " : "") + Short(Days[0].Date) + "–" + Short(Days[^1].Date) + " 工作回顾"
+        };
+        const string weekdays = "日一二三四五六";
         foreach (var group in Rows.Where(r => selection.Contains(r.Key)).GroupBy(r => r.DayView.Date))
         {
-            if (lines.Count > 0) lines.Add("");
-            lines.Add((markdown ? "## " : "") + Day.Key(group.Key));
+            var date = group.Key;
+            lines.Add((markdown ? "### " : "") + $"{date.Month}/{date.Day} 周{weekdays[(int)date.DayOfWeek]}" +
+                (date > today ? " · 安排" : ""));
+            var written = new HashSet<int>();
+            var chosen = group.Select(r => r.Index).ToHashSet();
             foreach (var row in group)
             {
-                string text = row.Item.Text;
-                if (includeParents && row.Path.Length > 0) text = row.Path + " › " + text;
-                lines.Add(markdown ? Markdown.Encode([row.Item with { Text = text, Depth = 0 }]) : text);
+                int depth = 0;
+                foreach (int index in row.Parents)
+                {
+                    if (!includeParents && !chosen.Contains(index)) continue;
+                    if (written.Add(index))
+                        lines.Add(new string(' ', depth * 2) + (markdown ? "- " : "") + row.Document.Items[index].Text);
+                    ++depth;
+                }
+                if (!written.Add(row.Index)) continue;
+                var item = row.Item;
+                string prefix = markdown ? "- " : "";
+                if (item.Kind == Kind.Checkbox)
+                    prefix += markdown ? item.Checked ? "[x] " : "[ ] " : item.Checked ? "✓ " : "○ ";
+                string text = item.Text;
+                if (item.ManualStrikethrough && !item.Checked)
+                    text = markdown ? $"~~{text}~~" : "（已划线）" + text;
+                lines.Add(new string(' ', depth * 2) + prefix + text);
             }
         }
-        return string.Join("\r\n", lines);
+        return string.Join("\n", lines);
     }
 }
