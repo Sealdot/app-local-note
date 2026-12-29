@@ -6,11 +6,11 @@
 
 ## Download and status
 
-### Windows 11 x64 · 0.1.0-preview.1
+### Windows 11 x64 · 0.4.0-preview.1
 
-[Download the self-contained ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.1.0-preview.1/LocalNote-Windows-0.1.0-preview.1-win-x64.zip) (recommended, includes .NET) · [Smaller ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.1.0-preview.1/LocalNote-Windows-0.1.0-preview.1-win-x64-framework.zip) (requires .NET 10 Desktop Runtime x64) · [Release notes and SHA-256](https://github.com/Sealdot/app-local-note/releases/tag/windows-v0.1.0-preview.1)
+[Download the self-contained ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.4.0-preview.1/LocalNote-Windows-0.4.0-preview.1-win-x64.zip) (recommended, includes .NET) · [Smaller ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.4.0-preview.1/LocalNote-Windows-0.4.0-preview.1-win-x64-framework.zip) (requires .NET 10 Desktop Runtime x64) · [Release notes and SHA-256](https://github.com/Sealdot/app-local-note/releases/tag/windows-v0.4.0-preview.1)
 
-This unsigned preview has a Simplified Chinese interface, offline nested tasks, autosave and a monthly calendar. Windows may show a security warning. Verify the checksum before launch. Notion sync and Markdown file export are available on Mac only. [Installation](Windows/INSTALL.md#english) · [Build](Windows/README.md) · [Test coverage](Windows/ACCEPTANCE.md#english-summary)
+Windows runs entirely offline. Use quick capture, search across days, draft weekly reports, carry selected tasks forward, organize long outlines, export Markdown and restore backups. Notion sync is available on macOS only. This Simplified Chinese preview is unsigned. Verify the checksum before launch. Windows may show a security warning. [Installation](Windows/INSTALL.md#english) · [Build](Windows/README.md) · [Test coverage](Windows/ACCEPTANCE.md#english-summary)
 
 ### macOS · v0.3.0
 
@@ -35,7 +35,9 @@ Download the [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releas
 
 ## First use on Windows
 
-Extract the entire Windows ZIP, launch `LocalNote.exe`, then click its notification icon or launch again. Click **写下第一项** and type. Enter adds or splits a row. Right-click for row types. Quit from the tray before backing up `%LOCALAPPDATA%\LocalNote\days` (unencrypted).
+Extract the entire Windows ZIP, launch `LocalNote.exe`, then click its notification icon or launch again. Click **写下第一项** and type. Enter adds or splits a row. Right-click for row types. Press **Ctrl+F** to search across days. Open **…** (更多) to review a week and select rows for a report without changing their completion state.
+
+Before upgrading, quit from the tray, back up `%LOCALAPPDATA%\LocalNote\days` (unencrypted) and extract the new ZIP into a fresh folder. Check the report draft before sharing. Full-day exports and backups can include private notes.
 
 ## First use on macOS
 

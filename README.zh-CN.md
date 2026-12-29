@@ -6,11 +6,11 @@
 
 ## 下载与项目状态
 
-### Windows 11 x64 · 0.1.0-preview.1
+### Windows 11 x64 · 0.4.0-preview.1
 
-[下载自包含 ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.1.0-preview.1/LocalNote-Windows-0.1.0-preview.1-win-x64.zip)（推荐，内含 .NET） · [下载小包](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.1.0-preview.1/LocalNote-Windows-0.1.0-preview.1-win-x64-framework.zip)（需 .NET 10 桌面运行时 x64） · [发行说明与 SHA-256](https://github.com/Sealdot/app-local-note/releases/tag/windows-v0.1.0-preview.1)
+[下载自包含 ZIP](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.4.0-preview.1/LocalNote-Windows-0.4.0-preview.1-win-x64.zip)（推荐，内含 .NET） · [下载小包](https://github.com/Sealdot/app-local-note/releases/download/windows-v0.4.0-preview.1/LocalNote-Windows-0.4.0-preview.1-win-x64-framework.zip)（需 .NET 10 桌面运行时 x64） · [发行说明与 SHA-256](https://github.com/Sealdot/app-local-note/releases/tag/windows-v0.4.0-preview.1)
 
-这是未签名的简体中文预览版，支持离线编辑多层待办、自动保存和月历回看。Windows 可能显示安全提示，请先核对校验值。Notion 同步和 Markdown 文件导出仅在 Mac 版提供。[安装与快捷键](Windows/INSTALL.md) · [构建](Windows/README.md) · [验收范围](Windows/ACCEPTANCE.md)
+Windows 版完全离线，支持全局快记、跨日搜索、周回顾与周报、选择性续做、长清单整理、Markdown 导出和备份恢复。它没有 Notion 同步。此简体中文预览版未签名，Windows 可能显示安全提示，请先核对校验值。[安装与快捷键](Windows/INSTALL.md) · [构建](Windows/README.md) · [验收范围](Windows/ACCEPTANCE.md)
 
 ### macOS · v0.3.0
 
@@ -35,7 +35,9 @@
 
 ## Windows 第一次使用
 
-完整解压 Windows ZIP，运行 `LocalNote.exe`，点击通知区域图标或再次启动。点击「写下第一项」，按 Enter 续写或拆行，右键更换行类型。日文件以明文保存在 `%LOCALAPPDATA%\LocalNote\days`，请先从托盘退出再备份。
+完整解压 Windows ZIP，运行 `LocalNote.exe`，点击通知区域图标或再次启动。点击「写下第一项」，按 Enter 续写或拆行，右键更换行类型。按 **Ctrl+F** 查找其他日期的记录。打开「…」（更多）可回顾一周，选入周报不会勾选原任务。
+
+日文件以明文保存在 `%LOCALAPPDATA%\LocalNote\days`。升级前请从托盘退出旧版，另存数据副本，再将新版完整解压到新目录。分享前请核对周报草稿，整日 Markdown 和备份都可能包含私人备注。
 
 ## macOS 第一次使用
 
