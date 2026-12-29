@@ -53,7 +53,7 @@ internal static partial class Checks
             using var child = Launch(runner,arguments);
             try
             {
-                if (!child.WaitForExit(90000)) throw new TimeoutException("private test process");
+                if (!child.WaitForExit(CheckIdle ? 720000u : 90000u)) throw new TimeoutException("private test process");
                 string log = Path.Combine(work,"native.txt");
                 if (File.Exists(log)) Console.Write(File.ReadAllText(log));
                 if (child.ExitCode != 0) throw new Exception("Native test exit " + child.ExitCode);
@@ -87,6 +87,11 @@ internal static partial class Checks
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(SafeProcessHandle process, uint ms);
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(SafeProcessHandle process, out int code);
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(SafeProcessHandle process, uint code);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Counters { public ulong reads, writes, other, bytesRead, bytesWritten, bytesOther; }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetProcessIoCounters(SafeProcessHandle process, out Counters counters);
+    static bool CheckIdle => Environment.GetEnvironmentVariable("LOCALNOTE_TEST_IDLE") == "1";
     [DllImport("user32.dll")] static extern uint WaitForInputIdle(SafeProcessHandle process, uint ms);
     sealed class Child(Info info) : IDisposable
     {
@@ -95,6 +100,7 @@ internal static partial class Checks
         public bool WaitForExit(uint ms) => WaitForSingleObject(handle,ms) == 0;
         public bool WaitForInputIdle(uint ms) => Checks.WaitForInputIdle(handle,ms) == 0;
         public bool HasExited => WaitForExit(0);
+        public Counters IO => GetProcessIoCounters(handle,out var counters) ? counters : throw new Win32Exception();
         public int ExitCode => GetExitCodeProcess(handle,out int code) ? code : throw new Win32Exception();
         public void Kill() => TerminateProcess(handle,1);
         public void Dispose() => handle.Dispose();
@@ -141,6 +147,19 @@ internal static partial class Checks
                     Require(SpinWait.SpinUntil(() => Panel(app.Id) != IntPtr.Zero, 10000), "native panel visible");
                     Thread.Sleep(500);
                     Require(!app.HasExited && Panel(app.Id) != IntPtr.Zero, "panel stays open");
+                    if (CheckIdle && pass == 1)
+                    {
+                        var date = Core.Day.Today;
+                        var before = Core.DayFile.Open(profile,date);
+                        Thread.Sleep(2000);
+                        var start = app.IO;
+                        Require(!app.WaitForExit(600000), "panel process survived ten minutes");
+                        var end = app.IO;
+                        Console.WriteLine($"Idle 600 s: reads {end.reads-start.reads}, writes {end.writes-start.writes}, " +
+                            $"read bytes {end.bytesRead-start.bytesRead}, written bytes {end.bytesWritten-start.bytesWritten}");
+                        Require(Panel(app.Id) != IntPtr.Zero && before.Unchanged() &&
+                            !File.Exists(Path.Combine(profile, "quick-key.txt")), "idle panel and profile unchanged");
+                    }
                     InspectRelease(Panel(app.Id), profile, pass);
                 }
                 finally { StopOwnChild(activate); }

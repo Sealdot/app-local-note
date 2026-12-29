@@ -10,7 +10,28 @@ public sealed record CarryPlan(Snapshot Source, Snapshot Target, Entry[] Items, 
     public static bool Eligible(Entry item) => item.Kind == Kind.Checkbox && !item.Struck &&
         !string.IsNullOrWhiteSpace(item.Text);
 
-    public static CarryPlan Create(Snapshot source, Snapshot target, IReadOnlyDictionary<int, string> chosen,
+    static bool Intact(string root, JournalRow row)
+    {
+        var item = row.Item;
+        var expected = item.Origin?.Root.Key;
+        var date = row.DayView.Date;
+        // References must lead strictly backwards to the stated root. Never
+        // reconnect by label, index, or a newly generated ID after replacement.
+        while (item.Origin is { } link)
+        {
+            if (link.Root.Key != expected || !Day.TryDate(link.Source.DateKey, out var earlier) || earlier >= date)
+                return false;
+            var document = Snapshot.Read(root, earlier).Document;
+            var previous = document?.Items.FirstOrDefault(e => document.Identity(e)?.Key == link.Source.Key);
+            if (previous == null) return false;
+            if (previous.Origin == null) return link.Source.Key == expected;
+            date = earlier;
+            item = previous;
+        }
+        return true;
+    }
+
+    public static CarryPlan Create(string root, Snapshot source, Snapshot target, IReadOnlyDictionary<int, string> chosen,
         bool allowCopy)
     {
         if (source.Date >= target.Date || source.Document == null || target.Document == null ||
@@ -27,9 +48,9 @@ public sealed record CarryPlan(Snapshot Source, Snapshot Target, Entry[] Items, 
                 throw new IOException("所选行不存在或内容为空");
             var item = row.Item;
             if (item.Kind == Kind.Checkbox && !Eligible(item)) throw new IOException("只能续做未完成的待办");
-            if (row.Identity is not { } direct)
+            if (row.Identity is not { } direct || !Intact(root,row))
             {
-                if (!allowCopy) throw new IOException("来源缺少可靠标识，需确认独立复制，无法关联或去重");
+                if (!allowCopy) throw new IOException("来源断开或缺少可靠标识，需确认独立复制，无法关联或去重");
                 links[i] = null;
                 copies++;
             }
@@ -64,6 +85,10 @@ public sealed record CarryPlan(Snapshot Source, Snapshot Target, Entry[] Items, 
         if (Target.Date != today || target.Date != today || target.Revision != Target.Revision ||
             !target.Unchanged() || DayFile.Open(root, Source.Date).Revision != Source.Revision)
             throw new IOException("日期、来源或目标已变化，请重新预览");
+        var links = Items.Where(e => e.Origin != null).Select(e => e.Origin!.Source.Key).ToHashSet();
+        foreach (var row in Source.Rows())
+            if (links.Remove(row.Key) && !Intact(root,row)) throw new IOException("来源链已变化，请重新预览");
+        if (links.Count != 0) throw new IOException("来源行已变化，请重新预览");
     }
 }
 

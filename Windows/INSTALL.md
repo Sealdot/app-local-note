@@ -1,6 +1,6 @@
-# Local Note · Windows 11 x64 · 0.1.0-preview.1.local.1
+# Local Note · Windows 11 x64 · 0.4.0-preview.1
 
-此包为本机试用构建，未签名。GitHub 上的 0.1.0-preview.1 不含文件导出。试用时可用 `LocalNote.exe --data-dir "<独立目录的绝对路径>"` 指定空目录。每次启动或再次唤起都要使用相同参数。直接双击 EXE 会使用默认记录目录。
+这是未签名的离线预览版。首次试用可用 `LocalNote.exe --data-dir "<独立目录的绝对路径>"` 指定空目录。每次启动或再次唤起都要使用相同参数。直接双击 EXE 会使用默认记录目录。请先备份，避免新旧程序同时访问同一目录。
 
 ## 安装和使用
 
@@ -17,20 +17,40 @@
 | 跨行选取、全选行 | Shift+↑/↓、Shift+单击、鼠标拖选、Ctrl+Shift+A |
 | 剪切、复制、粘贴 | Ctrl+X、Ctrl+C、Ctrl+V |
 | 删除选区，撤销，重做 | Backspace 或 Delete、Ctrl+Z、Ctrl+Y 或 Ctrl+Shift+Z |
+| 搜索、手动折叠或展开、整组上下移动 | Ctrl+F、Ctrl+.、Alt+↑/↓ |
 
 右键文字可改为待办、编号、项目符号或正文。空待办按 Tab 变为编号子项，也可以输入 `1.` 后接空格。空编号按 Backspace 退一级。修改子项完成或划线状态后，全部后代都已勾选或划线时父待办自动完成。单独勾选父项不会改写子项。
 
+## 用好「更多」菜单
+
+**搜索记录**　用 Ctrl+F 输入关键词。默认查今天及前 89 天，选择「全部日期」可查看更早记录和未来安排。同一行只显示一次，点结果可展开并选中原行。编辑后点「返回搜索记录」。遇到读取失败或身份变化，请先核对日期，刷新再定位。
+
+**周回顾与周报**　从选中日进入周一至周日的回顾。翻周不切换原日。勾选「选入周报」只影响周稿，筛选「已选」可核对范围。「待跟进」按本周同一来源最近一条待办判断，未来安排单列。可去掉「带父标题」，再点「整理周报」。手改后再整理需要确认。复制前请检查当前文本和可能包含的私密标题。周报在本次会话中暂存，退出前请复制留存。
+
+**快速记录**　右键托盘选择「快速记录」，或从「更多」设置全局快捷键。默认不注册，清除即停用。选择待办、正文、项目符号或编号。多行会合成一行，请核对预览。回车写入本机今天，跨午夜需再次确认。Esc 或失焦暂存到本次会话，再次唤起可继续。「取消」清空草稿。保存失败时可选中文字复制，排除问题后重试。
+
+**从历史日续做**　默认回看最近有内容的一天，也可指定过去的日期再点「读取」。历史日右键一条未完成待办可预选该行。选中要续做的任务，按需展开说明并逐条选入，可在预览前改写。未选的父项只带文字标题。核对后确认追加到今天。已关联的同一来源在今天只追加一次。来源缺少稳定标识或关联断开时，需明确允许独立复制，此时不能自动去重。普通粘贴也不会建立续做关联。
+
+**折叠与移动**　父待办已勾选、全部后代都已勾选或划线且没有空白行时，右键父行或按 Ctrl+. 可折叠。方向键跳过隐藏行。跨选或删除遇到隐藏行会先展开，请核对后重试。Alt+↑/↓ 只在同一父项内交换整组。选中了部分文字或多行时不能移动。折叠不会写入日文件。
+
 ## 导出一天的大纲
 
-1. 用箭头切日，或打开月历点选日期。核对顶栏日期，点击「导出」。
+1. 用箭头切日，或打开月历点选日期。核对日期，点「更多 → 导出当天为 Markdown」。也可选择「复制当天 Markdown」。
 2. 选择保存位置。建议文件名为 `年-月-日.md`，例如 `2026-12-25.md`。可以改名，请保留 `.md` 后缀。已有文件需确认覆盖。取消后保留原文件。
 3. 文件包含所选日期的整份大纲，即使只选中了几行。保留待办勾选、缩进、编号、项目符号、删除线和行内换行。导出不会改变选区或剪贴板。空日期和无法读取的日期不可导出。
 
-若出现「保存失败，编辑已保留」，点击顶栏的「导出草稿」，把当前内容另存到可写的位置。导出成功后仍需排查保存问题并点「重试保存」。请先保留外部修改的文件。保存成功前不能切日或正常退出。
+若出现「保存失败，编辑已保留」，点「更多 → 导出草稿为 Markdown」，把当前内容另存到可写的位置。导出成功后仍需排查保存问题并点「重试保存」。请先保留外部修改的文件。保存成功前不能切日或正常退出。
 
 Markdown 文件是未加密的文本副本，只含大纲内容。请选择合适的保存位置。要保留记录编号、时间等信息，请按下节备份原始数据。
 
 ## 数据和备份
+
+从「更多 → 批量导出、备份与恢复」选择操作。请先处理未保存编辑，操作进行时暂停其他写入。
+
+1. **批量导出**　选择起止日期和输出位置。新建文件夹内按日生成 Markdown，跳过缺失和无正文的日期。请核对失败、跳过及取消后未处理的数量。
+2. **备份全部日文件**　选择存放位置，保留生成目录内的 `manifest.json` 和整个 `days`。这是未加密的可携带备份，包含有效空日、时间和来源信息。快捷键、草稿和本机安全副本不在其中。不要使用未完成的 `.partial` 目录。
+3. **选择备份并预演**　选择完整备份目录。核对本机与备份内容。默认只补入缺失日期。差异或损坏日期需逐个选「替换为备份」，确认前再次核对日期。Markdown 不能用作恢复输入。仅本机有的日期将保留。
+4. **恢复后**　请检查安全副本路径。成功恢复会清空原有撤销和选择，周稿保留供核对。若中途退出，应用会在下次启动时尝试回滚。遇到阻断请保留提示中的安全副本和恢复记录，解决权限、空间或外部修改问题后点击「重试回滚」。
 
 Windows 版只在本机保存。没有 Notion、同步、遥测、开机启动或 Mac 外观设置。数据未加密。完全退出后，备份整个 `%LOCALAPPDATA%\LocalNote\days` 文件夹。升级前先备份并退出，再将新包解压到新目录。
 
@@ -44,6 +64,8 @@ This unsigned preview is a Simplified Chinese, offline Windows 11 x64 tray app. 
 
 Click **添加一项** to add a task, Enter for a peer or split, Tab / Shift+Tab for nesting, Ctrl+Z / Ctrl+Y for history. Right-click a row for types and strikethrough. Use the calendar for daily counts. Only nonblank checkboxes count. Child edits update checkbox ancestors.
 
-Select a day, then click **导出** to save the full outline as UTF-8 Markdown. The suggested name is `yyyy-MM-dd.md`. If local saving fails, use **导出草稿** to rescue the current draft. The original save still needs a successful **重试保存** before navigation or normal exit. The file contains plain text and leaves out JSON metadata. For an isolated trial, use the same `--data-dir` absolute path on every launch.
+Select a day, then click **更多 → 导出当天为 Markdown** to save the full outline as UTF-8 Markdown. The suggested name is `yyyy-MM-dd.md`. If local saving fails, use **导出草稿为 Markdown** to rescue the current draft. The original save still needs a successful **重试保存** before navigation or normal exit. The file contains plain text and leaves out JSON metadata. For an isolated trial, use the same `--data-dir` absolute path on every launch.
+
+Use **更多** for weekly review and reports, search (Ctrl+F), selective carry-over, quick capture and its optional shortcut. Ctrl+. folds completed groups. Alt+Up/Down moves a branch between siblings. **批量导出、备份与恢复** exports ranges and verifies portable raw-day backups. Preview adds missing days by default. Check every replacement before confirming. Keep the local safety folder and retry any blocked rollback before editing. Save temporary reports and capture drafts before quitting.
 
 Quit and back up **%LOCALAPPDATA%\LocalNote\days** before replacing files. Each local date uses an unencrypted JSON file and up to one previous revision (.bak). The Windows preview does not implement Notion, sync or Mac appearance settings. Copy individual Mac day files into an empty test profile for compatibility checks. No automatic merge or migration.

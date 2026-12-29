@@ -31,7 +31,7 @@ internal static partial class Checks
         field.RaiseEvent(e);
         Pump();
     }
-    static void Capture(JournalWindow view, string name)
+    static void Capture(Window view, string name)
     {
         Pump();
         view.UpdateLayout();
@@ -49,7 +49,10 @@ internal static partial class Checks
     static void NativeControls()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        System.Threading.SynchronizationContext.SetSynchronizationContext(
+            new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         Layout();
+        FeatureControls();
         ExportControls();
         bool pickerOpened = false;
         var view = new JournalWindow(work, _ => { pickerOpened = true; return false; });

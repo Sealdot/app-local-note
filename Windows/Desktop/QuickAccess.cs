@@ -69,16 +69,19 @@ internal sealed class QuickAccess : IDisposable
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr window, int id);
     readonly Func<JournalWindow> journal;
     readonly Action<string> changed;
+    readonly bool restoreFocus;
     internal readonly HotkeySetting Binding;
     HwndSource? receiver;
     QuickWindow? window;
+    internal QuickWindow? Panel => window;
     public bool Visible => window?.IsVisible == true;
     public bool HasDraft => window?.Draft.Text.Length > 0;
 
-    internal QuickAccess(string root, Func<JournalWindow> journal, Action<string> changed)
+    internal QuickAccess(string root, Func<JournalWindow> journal, Action<string> changed, bool restoreFocus = true)
     {
         this.journal = journal;
         this.changed = changed;
+        this.restoreFocus = restoreFocus;
         Binding = new(root, Register, id => UnregisterHotKey(receiver!.Handle, id));
         Binding.Load();
         Update();
@@ -109,7 +112,7 @@ internal sealed class QuickAccess : IDisposable
     {
         var view = journal();
         if (view.Locked) { view.OpenPanel(); return; }
-        window ??= new QuickWindow(view, true);
+        window ??= new QuickWindow(view, restoreFocus);
         window.BringUp();
     }
     public void Dispose() { Binding.Dispose(); receiver?.Dispose(); }

@@ -84,8 +84,8 @@ public partial class JournalWindow : Window
     {
         if (exporting || busy) return;
         if (tool?.IsVisible == true) { tool.Activate(); return; }
-        if (today || lastToday != Day.Today) Navigate(Day.Today);
-        lastToday = Day.Today;
+        var currentDay = Day.Today;
+        if ((today || lastToday != currentDay) && Navigate(currentDay)) lastToday = currentDay;
         if (!IsVisible)
         {
             var area = Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
@@ -108,7 +108,7 @@ public partial class JournalWindow : Window
 
     void Collapse()
     {
-        if (Flush()) Hide();
+        if (!busy && !exporting && Flush()) Hide();
     }
 
     internal bool PrepareExit()
@@ -131,6 +131,7 @@ public partial class JournalWindow : Window
         }
         catch (Exception e) when (DayFile.IsStorageError(e)) { failed = true; }
         SetStatus();
+        if (tool is ReviewWindow { IsVisible: true } review) review.Load(review.Monday);
         return !dirty;
     }
 
