@@ -7,6 +7,11 @@ on:
     paths: ['Windows/**', '.github/workflows/windows.yml', '.gitattributes', 'Resources/AppIcon.icns', 'LICENSE']
   workflow_dispatch:
     inputs:
+      timings:
+        description: Measure WPF review, search and capture on a private desktop
+        required: false
+        type: boolean
+        default: false
       idle:
         description: Observe the isolated self-contained app for 10 idle minutes
         required: false
@@ -23,6 +28,7 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+      LOCALNOTE_TIMINGS: ${{ inputs.timings && '1' || '0' }}
       LOCALNOTE_IDLE_CHECK: ${{ inputs.idle && '1' || '0' }}
     steps:
       - name: Preserve checkout line endings

@@ -53,6 +53,7 @@ internal static partial class Checks
         // normally provide before raising events with asynchronous continuations.
         System.Threading.SynchronizationContext.SetSynchronizationContext(
             new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
+        TimingChecks();
         Layout();
         ToolAppearanceChecks();
         FeatureControls();
