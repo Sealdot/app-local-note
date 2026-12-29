@@ -91,7 +91,8 @@ internal sealed class ReviewWindow : Companion
             DisplayDraft();
             Changed();
         };
-        paths.Click += (_, _) => { Draft.WithPaths = paths.IsChecked == true; Changed(); };
+        paths.Checked += (_, _) => UpdatePaths(true);
+        paths.Unchecked += (_, _) => UpdatePaths(false);
         Manuscript.TextChanged += (_, _) => { if (!loading) { Draft.Text = Manuscript.Text; Changed(); } };
         Closed += (_, _) => generation++;
         Load(owner.Date);
@@ -104,6 +105,13 @@ internal sealed class ReviewWindow : Companion
         Manuscript.Text = Draft.Text;
         Manuscript.IsUndoEnabled = true;
         loading = false;
+    }
+
+    void UpdatePaths(bool value)
+    {
+        if (loading) return;
+        Draft.WithPaths = value;
+        Changed();
     }
 
     internal override void Resume()
@@ -171,11 +179,13 @@ internal sealed class ReviewWindow : Companion
             var pick = NameOf(new CheckBox { Content = Note(label,14), IsChecked = Draft.Selection.Contains(row.Key),
                 VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center },
                 "选入周报 " + label);
-            pick.Click += (_, _) =>
+            void Select(object sender, RoutedEventArgs e)
             {
                 if (pick.IsChecked == true) Draft.Selection.Add(row.Key); else Draft.Selection.Remove(row.Key);
                 if (Filter.SelectedIndex == (int)ReviewFilter.Chosen) Render(); else Changed();
-            };
+            }
+            pick.Checked += Select;
+            pick.Unchecked += Select;
             panel.Children.Add(pick);
             List.Children.Add(panel);
         }
@@ -187,7 +197,7 @@ internal sealed class ReviewWindow : Companion
     {
         count.Text = $"已选 {Draft.Selection.Count} 项";
         if (Review == null) return;
-        bool changed = Draft.Stale || Draft.Text.Length > 0 && Basis() != Draft.Basis;
+        bool changed = Draft.Stale || Draft.HasContent && Basis() != Draft.Basis;
         Message(changed ? "来源或选择有变化。两种格式的草稿已保留，整理前请核对。" :
             "仅整理所选行，可去掉父标题。两种格式各自保留修改，退出后清空。");
     }

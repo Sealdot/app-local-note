@@ -35,7 +35,10 @@ internal static partial class Checks
                 line.TranslatePoint(new Point(0,line.ActualHeight), view.Scroll).Y <= view.Scroll.ActualHeight);
             string line = $"{name} {view.ActualWidth}x{view.ActualHeight} body={view.Scroll.ActualHeight} full={visible}";
             File.AppendAllText(Path.Combine(work,"layout.txt"), line + "\n");
-            Require(view.ActualHeight == 560 && view.Scroll.ActualHeight > 400, "layout height");
+            Require(view.ActualWidth == 440 && view.ActualHeight == 560 && view.Scroll.ActualHeight >= 454 &&
+                (count == 0 || visible >= 11), "layout height and full rows");
+            Require(!view.Today.IsVisible || view.Today.TranslatePoint(new Point(view.Today.ActualWidth,0), view).X <=
+                view.MoreButton.TranslatePoint(default, view).X, "no date and more overlap");
             Require(view.DateButton.ActualWidth > 100 && view.AddButton.IsVisible, "header and add");
         }
         Scenario(Day.Today, "today", 17);

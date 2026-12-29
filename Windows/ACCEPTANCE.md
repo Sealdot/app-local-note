@@ -1,35 +1,71 @@
-# Windows engineering verification · 0.1.0-preview.1.local.1
+# Windows 验收记录 · 0.4.0-preview.1
 
-[Build commands](README.md) · [Installation and shortcuts](INSTALL.md)
+[构建与复现](README.md) · [安装和操作](INSTALL.md) · [核心回归](Tests/FeatureChecks.cs) · [WPF 场景](Tests/FeatureControls.cs) · [备份与中断恢复](Tests/ArchiveChecks.cs)
 
-## 本机结果
+Windows 11 x64（10.0.26300），PowerShell 7.6.9，.NET SDK 10.0.405，运行时 10.0.16。本轮为未签名的离线预览版。自包含包 274 个文件，依赖运行时包 7 个文件。每包分别解压、比对清单，分别通过 **392 项断言**。两包使用同一套用例，计数不相加。
 
-Windows 11 x64（10.0.26300），PowerShell 7.6.9，.NET SDK 10.0.405，运行时 10.0.16。离线、单节点 Release 构建。核心、文件及私有桌面 WPF 回归通过 **191 项断言**，其中含 132 项核心和文件断言。此本机试用版未做 Authenticode 签名。
+- 核心与文件共 256 项，包含原有的 132 项、Archive v1 的 50 项和新增的 74 项。
+- 私有 Win32 桌面上的布局、编辑、导出及新功能 WPF 交互共 116 项，累计 372 项。
+- 每个解压包再做 20 项检查，包括无面板启动、第二次启动唤起单实例、UI Automation 读取界面与勾选、写入后终止测试进程、重启后确认父项与月历 3/4。
+- 只用虚构档案和临时目录。测试进程先核对私有桌面名称。没有切换用户桌面、操作真实笔记、占用全局快捷键、访问系统剪贴板或接入远端同步。
 
-自包含 ZIP（274 个文件）和依赖桌面运行时的小包（7 个文件）分别解压，逐一核对大小和 SHA-256。两包各通过 **211 项断言**，包含上述 191 项和 20 项解压运行检查。
+## 覆盖边界
 
-| 范围 | 已验证 |
+下列各项只记录列出的证据。模拟的输入、失败和重启场景不能代替实机人工验收。未经验证的部分不计通过。
+
+| 编号 | 已有证据与缺口 |
 | --- | --- |
-| 兼容性 | Swift 核心生成的 9 份虚构日文件和预期结果。逐个对比完整 JSON 结构、字段、时间、UUID、顺序、Markdown 和计数。2026-12-25 勾选「确认场地」后父项联动，完成数从 1/4 变为 3/4，再次勾选回到 1/4。 |
-| Markdown 文件 | 8 个非空样本逐字节匹配预期。另测中文和空格路径、组合字符、表情、混合换行、空行、尾随空格、多层编号、项目符号和转义。文件为无 BOM 的 UTF-8。覆盖已存在的副本、目标被占用、无效 Unicode、误选 JSON、备份或数据流均有回归。 |
-| 导出入口 | WPF 从月历选日后点击「导出」，核对日期文件名和覆盖确认选项。对部分选区导出整天内容，比对勾选联动后的预期值。核对选区、撤销重做和内存复制的 CRLF。月历隐藏入口，空白日期和读取失败时禁用，输入法组词中不导出。 |
-| 草稿 | 用私有桌面上的模态窗口模拟失焦，等待超过自动保存间隔。核对导出时不会收起、切日或提前写入，随后恢复原本的自动保存。模拟外部改写和保存失败，覆盖取消、错误路径和成功导出，确认冲突原件和备份未动。仍阻止切日与正常退出，恢复测试文件后可重试保存。 |
-| 编辑 | 拆行、子树后插入、子树缩进、编号层级、退格、删除线、跨行部分端点删除、保留未选后代、继续输入、撤销重做、结构化数据及尾随换行。 |
-| 日历 | 周一开始的 42 格网格、跨月和闰年、六档完成色阶、非空复选框计数、前后日、今天、切月和选日。 |
-| 文件 | 中文和空格路径、备份和替换、日期错配、损坏、重复 ID、未知字段、外部改写、失败阻止切日、损坏日期不能编辑且可查看其他日期。 |
-| 原生界面 | 在独立 Win32 桌面创建 WPF 窗口，调用原生控件自动化接口、路由键盘事件、内存数据对象和输入法组合事件。长于保存间隔的组词不触发误拆或预提交。渲染大纲、月历和保护状态截图供本机复核。 |
-| 解压复验 | 启动解压后的 EXE，检查无面板的首启、二次启动唤起单实例。用 Windows UI Automation 确认导出按钮可用，读取虚构文本并勾选，等待保存后强制终止该测试进程，重启确认父项和月历 3/4。 |
+| A01 | 以 Windows 单日导出分支为对照，使用相同字体、主题、长行和跨年样本截图。常态从 456 × 560 收至 440 × 560 DIP，正文均为 454 DIP，今天、历史日、长行均显示 11 个完整行，另测空日。原导出按钮位置改为更多菜单，返回按钮只在定位后出现。 |
+| A02 | WPF 新建、回车、缩进、勾选、前后日、今天与整日复制内容。实际 Explorer 托盘操作次数未人工核对。 |
+| A03 | 模拟 WPF 组字、跨选、拆行、输入、删除线、撤销重做、结构化内存数据对象、快记组字与各窗口文本独立。未用真人输入法候选框、物理拖选或跨进程剪贴板。 |
+| A04 | 写失败时保存、定位、切日与正常退出受保护。损坏日期不可编辑，仍可看其他日期。离线版无同步冲突。 |
+| A05 | 日历为周一起始的 42 格，核对翻月、闰日、跨年、夏令时边界日期和快记跨日。未改系统时区、时钟或跨真实午夜等待。 |
+| A06 | 自动化名称区分完成和选入周报，检查顶栏可见范围。集成版在 WPF 循环核对 4 主题 × 2 明暗模式 × 6 强调色，覆盖光标、日历色阶、偏好读回和日文件不变。未进行讲述人、全键盘巡检或混合 DPI 人工测试。 |
+| A07 | 检查默认不注册热键、空查询不读历史、无持久索引。集成版可设 `LOCALNOTE_IDLE_CHECK=1` 对解压的自包含进程额外观测 600 秒，记录进程 I/O、CPU 和数据目录变化，并检查面板、当日日文件和快捷键配置。未做系统级网络追踪。 |
+| W01 | 周一到周日、周日边界、跨年、翻周和返回，原选中日不变。 |
+| W02 | 混合任务、手动划线、编号、其他记录、父路径、全部原序、未来分组和待跟进筛选。 |
+| W03 | 选择与勾选独立，已选数量、父标题开关及精确输出。未选备注、ID 和元数据不进稿。 |
+| W04 | 手改后切换格式、周次、保存原文、重开与恢复仍保留当前稿，并提示来源变化。本分支每周一份会话稿，两种格式分别记稿由集成版另验。未实点重建确认或系统复制。 |
+| W05 | 区分草稿、空文件、无文件、仅记录和损坏日，已验证坏日不遮蔽其他结果。月历纯记录日有点且不增加完成数。 |
+| W06 | 跨日同源任务取该周末次状态，已完成不再列为待跟进。另一周的状态不回写历史。 |
+| Q01 | 使用模拟注册器验证默认、占用、替换、重启加载和清除，未注册真实系统热键。 |
+| Q02 | 私有窗口模拟组字确认、重复唤起和重复按键。真实跨应用切换、焦点归还与第三方程序抢焦点未验。 |
+| Q03 | 历史日写失败仍保留草稿，快记只向今天添加。失焦暂存、找回、切类型和目标日撤销已测。 |
+| Q04 | 注入跨年日期，需再次独立确认。长按不提交，空白无效，多行预览与写入合为一行。 |
+| Q05 | 注入写入失败并重试，草稿保留且成功只追加一行。未填满真实磁盘。 |
+| S01 | 今天及前 89 天、前 90 天、未来、全部范围和空查询。 |
+| S02 | 中文、忽略英文大小写、特殊字符、同一行多次命中只返回一次，父路径及定位展开折叠。 |
+| S03 | 快速换词、换范围、取消、关闭、坏日提示。未人为倒置磁盘线程完成顺序。 |
+| S04 | 定位后改词并返回时重新查询，核对范围、同名重建身份拒绝跳转与保存失败留在结果。长列表精确滚动位置和搜索框方向键另验。 |
+| C01 | 最近有内容日跳过空周末、保留纯记录周日、提示坏日。可手选更早日期，未实点系统日期选择器。 |
+| C02 | 只列未完成且未划线的非空待办，已勾父项只作文字路径，说明须明确选择。 |
+| C03 | 同父不同 ID、同名、改写、路径合并和右键指定行预选。 |
+| C04 | 周五至周一至周二，重开后按根来源去重，包括已勾目标。普通粘贴不继承关联。批量撤销、重做恢复关系。 |
+| C05 | 无可靠 ID、推断或重建身份、链中断、来源或目标变化均有保护。旧日只读查阅不回填。草稿同名行换位后选择不随序号转移。 |
+| C06 | 快记先提交使续做预览失效，改写仍在。重做预览后成功，撤销只移除最后一批。另测持久化失败不污染历史。 |
+| D01 | 跨年闭区间、跳过、坏日、取消、未处理数量和目录不覆盖。逐字节比对五份跨端 Markdown，折叠不改变完整编码。 |
+| D02 | 七份 Swift 日文件原字节往返，包括空日、旧日和续做。拒绝坏日，取消后无可用半成品。 |
+| D03 | 拒绝 Markdown、未知版本、日期不符、重复项、缺文件、额外文件、路径和校验错误。 |
+| D04 | 缺失、相同、不同、空日、损坏和仅本机同时预演。默认补缺，选替换后可改回保留。替换日期二次确认框未实点。 |
+| D05 | 本机或备份变化使旧计划失效。备份和恢复期间拒绝追加、切日或退出。未模拟真实盘满和安全副本介质故障。 |
+| D06 | 重建部分重命名后的中断状态，校验外部改动阻断与幂等回滚。缺失日恢复缺失，坏日逐字节还原。WPF 验证锁写和重试。未实际断电。 |
+| D07 | 本版完全离线，无账号、基线、远端请求或联网恢复路径。同步场景不适用。 |
+| D08 | 成功重载，旧选择、折叠与撤销失效，手改周稿保留并提示复核，新搜索只返回现有文件。 |
+| L01 | 仅可手动折叠，未完成、未划线正文或编号、空白后代均阻止折叠。 |
+| L02 | 方向导航跳过隐藏行，退格先展开，搜索定位可见，整日编码完整。未向系统剪贴板写入或执行物理剪切。 |
+| L03 | 多层相邻分支整体互换，ID、层级和折叠随移动，单次撤销重做，新建编辑器不保留折叠。 |
+| L04 | 边界、不同父项、部分选择均不能移动，无额外撤销。真实中文候选中的组合键仍需人工核对。 |
 
-## 仍需人工验证
+## 三个联合场景
 
-文件选择步骤使用测试回调，实际文件写入、按钮事件和界面状态使用生产代码。未实点系统「另存为」及覆盖确认框、Explorer 托盘菜单，未使用物理鼠标拖选、真实系统输入法候选框、跨程序系统剪贴板或混合 DPI 显示器。未做大规模性能、断电或系统关机实验，也没有测试 macOS、Notion 或线上发布。测试没有读取真实工作日志。
+1. **分享隐私**　虚构周五的私密标题下有同名任务和私人备注。选一项改写续做，搜索后生成去父标题的纯文本，与预期逐字比对。来源文件字节未变。未触碰系统剪贴板。
+2. **日期与输入**　核心注入午夜、重复回车和写入失败，原生操作叠加历史日未保存稿、快记及过期续做预览。核对两次明确提交和单次撤销。无远端回包。
+3. **恢复与旧状态**　替换有改动的来源日，确认周稿仍可核对、旧选择已清空、撤销无效、重搜无旧词。单独复现恢复中断和解压进程重启。没有开展联网实验。
 
-## English summary
+## 单日导出与基线
 
-Each unsigned win-x64 Release ZIP passed 211 assertions on Windows 11, including 132 core and file assertions. The nine fictional Swift days round-trip through Windows JSON and match the expected Markdown and calendar levels. The native WPF tests run on a separate desktop. UI Automation checks the export button in the extracted process. Tests terminate the child process after a confirmed save and relaunch it to verify linked completion and calendar counts. The test suite never switches the user's active desktop.
+原有 9 份 Swift 虚构日文件保留 JSON、时间、UUID、顺序、计数和 Markdown 比对。另测 Unicode、混合换行、空行、编号与项目符号、转义、无效字符、错误扩展名、文件占用和原件保护。用测试回调选择文件位置，WPF 按钮、模态失焦、草稿导出、文件写入和恢复保存采用实际代码。未实点系统文件夹、另存为或覆盖确认对话框。
 
-The WPF export test substitutes a destination picker and uses a private modal window to exercise deactivation. It writes real Markdown files, checks byte contents against the Swift fixtures, and verifies recovery after a failed save. The shell picker and its overwrite prompt still need hands-on checks, as do physical tray interaction, drag gestures, a live IME candidate window, the shared clipboard and mixed-DPI monitors. These tests do not establish sudden power-loss durability, performance at scale, macOS compatibility beyond the supplied fixtures, or release publication.
+The unsigned Windows x64 archives each passed 392 assertions using fictional profiles. A separate Win32 desktop hosts the native tests. The suite covers 256 core and file assertions, 116 WPF assertions and 20 extracted-process checks. Clipboard data stays in memory. System dialogs, physical IME input, global key registration, real foreground handoff, assistive technology, power loss and large-scale performance require separate checks. This build provides local storage only.
 
-### Fixture origin
-
-`Tests/Fixtures` holds artificial inputs and expected values from the Swift core at the v0.2.1 baseline. The original JSON mapping was 9,773 bytes with SHA-256 `65a6232b2e3ebb03b5b1f0e1f6e0229baafdd4fc6407e8e27ad6419512e6f864` before extraction into files. Do not add personal records to these fixtures.
+The original v0.2.1 Swift fixture mapping contained 9,773 bytes with SHA-256 `65a6232b2e3ebb03b5b1f0e1f6e0229baafdd4fc6407e8e27ad6419512e6f864`. ArchiveV1 adds seven independent synthetic Swift days and a manifest. Keep personal data out of the fixture tree.

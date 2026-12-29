@@ -55,6 +55,7 @@ internal static partial class Checks
             new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         Layout();
         ToolAppearanceChecks();
+        FeatureControls();
         ExportControls();
         bool pickerOpened = false;
         var view = new JournalWindow(work, _ => { pickerOpened = true; return false; });

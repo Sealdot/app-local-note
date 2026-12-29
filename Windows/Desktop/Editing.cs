@@ -251,7 +251,7 @@ public partial class JournalWindow
         if (Fields.Count == 0 || !Editor.Reveal(range.Start.Row, range.End.Row)) return false;
         RenderRows(false);
         Position(range.Start);
-        Status.Text = "已展开，请核对后操作";
+        Notice("已展开，请核对后操作");
         return true;
     }
 
@@ -279,7 +279,7 @@ public partial class JournalWindow
             if (Mouse.Captured == Lines) Mouse.Capture(null);
             RenderRows(false);
             Position(new(start,0));
-            Status.Text = "已展开，请重新选择";
+            Notice("已展开，请重新选择");
             return;
         }
         ClearSelection();
@@ -452,14 +452,14 @@ public partial class JournalWindow
             if (selection != null || range.Start == range.End) Apply(Editor.Delete(selection ?? Whole(active, active)));
             else Fields[active].SelectedText = "";
         }
-        catch (ExternalException) { Status.Text = "剪贴板忙，请重试"; }
+        catch (ExternalException) { Notice("剪贴板忙，请重试"); }
     }
 
     void PasteClipboard()
     {
         if (RevealSelection()) return;
         try { if (Clipboard.GetDataObject() is { } data) PasteData(data); }
-        catch (ExternalException) { Status.Text = "剪贴板忙，请重试"; }
+        catch (ExternalException) { Notice("剪贴板忙，请重试"); }
     }
 
     internal void PasteData(IDataObject data)

@@ -2,11 +2,23 @@
 
 [安装和使用 / Installation](INSTALL.md) · [验证范围 / Verification](ACCEPTANCE.md)
 
-**0.1.0-preview.1.local.1** is a local Windows 11 x64 trial based on [0.1.0-preview.1](https://github.com/Sealdot/app-local-note/releases/tag/windows-v0.1.0-preview.1). The tray host uses Windows Forms NotifyIcon and the editor uses WPF. It opens on request and keeps records offline. The UI is Simplified Chinese. The Mac version has its own build, version and distribution. The Windows preview reads daily JSON and has no Notion integration, sync, credentials, appearance preferences or telemetry.
+**0.4.0-preview.1** targets Windows 11 x64. The tray host uses Windows Forms NotifyIcon and the 440 × 560 DIP editor uses WPF. The UI is Simplified Chinese. This Windows build works entirely offline, without Notion, sync, account credentials or telemetry. The Mac version has its own build and distribution.
+
+## Work with more than one day
+
+- Open **更多** for review, search, quick capture, carry-over, Markdown, backup and restore. Right-click the calendar button for review or search. The tray also offers capture, review and search.
+- **Ctrl+F** searches literal text in the last 90 local dates including today. All dates also includes future entries. The query runs on demand, has no disk index, and discards stale results. Use the arrow keys and Enter to reveal a match without selecting its text. A temporary return button takes you back to results.
+- **周回顾与周报** shows Monday through Sunday. Select report entries separately from checking off tasks. Review the editable report before copying it. Turning off parent titles can keep private context out of a shared report.
+- **从历史日续做** previews the selected unfinished tasks before appending to today. Stable references are deduplicated by their root. Legacy rows and disconnected references require explicit independent copying.
+- **快速记录** appends one row to today. An optional global shortcut uses RegisterHotKey only after configuration. No global keyboard hook or polling is installed. A date change requires a second, distinct confirmation.
+- Use **Ctrl+.** to fold an eligible completed group and **Alt+Up/Down** to move a whole branch among siblings. Folding is transient. Markdown includes every hidden descendant.
+- **批量导出、备份与恢复** exports an inclusive Markdown date range, makes verified portable v1 backups, and previews restores with per-day replacement choices. Recovery runs before profile access. A blocked rollback keeps writes disabled until a successful retry.
+
+**外观** offers four themes, six accents and system, light or dark mode. Markdown and plain-text report drafts preserve manual edits separately for the session.
 
 ## Export one day
 
-Choose a day on the calendar or with the arrows. **导出** saves the entire selected outline, including pending edits. **导出草稿** remains available after a save failure. Empty and unreadable days have no export, and the calendar hides the action. See [使用说明](INSTALL.md#导出一天的大纲).
+Choose a day on the calendar or with the arrows. **更多 → 导出当天为 Markdown** saves the entire selected outline, including pending edits. **导出草稿为 Markdown** remains available after a save failure. Empty and unreadable days have no export, and the calendar hides the action. See [使用说明](INSTALL.md#导出一天的大纲).
 
 As in [Mac v0.3.0](https://github.com/Sealdot/app-local-note/tree/v0.3.0/Sources), the suggested file name is `yyyy-MM-dd.md`. The body is exactly `Markdown.Encode` in UTF-8 without a BOM, date heading or extra trailing newline. Row separators are LF. Embedded line breaks, tabs, spaces, escapes, checkbox states and strike markers keep the existing codec's representation. Copying an outline selection still uses CRLF and a structured in-memory format.
 
@@ -35,6 +47,8 @@ The file inventory is UTF-8 without BOM, LF including a final newline. Each line
 - `Core` contains the immutable row snapshots, selection and history logic, calendar, Markdown and file store. UUID, hierarchy, manual strike, ISO timestamps and unknown JSON fields survive a load/save. Dates are local keys, edited timestamps are UTC. A malformed or mismatched document stays protected. A changed byte sequence since opening blocks replacement. Keep a separate backup and avoid concurrent external writers.
 - `Desktop` owns the WPF panel, IME and clipboard events, calendar, tray and per-profile activation. There is no automatic migration. The optional `--data-dir` argument requires an absolute path and uses its `days` subfolder.
 - `Tests` includes nine artificial Swift-generated documents and an expected-results file. The launcher creates a private Win32 desktop and checks its name before opening any controls. It does not switch the active desktop. A Windows session that permits private desktops and UI Automation is required. The release check opens only its own child application processes with synthetic profiles.
+- `Tests/Fixtures/ArchiveV1` includes an additional seven Swift day files with the original portable manifest. Preserve the file bytes. `Day.Decode(byte[], DateOnly)`, `Day.Json` and `Day.Check` keep date keys, UUIDs, lineage and unknown JSON fields compatible. Generated legacy row IDs are marked as inferred. Merely viewing a day never writes it.
+- Set `$env:LOCALNOTE_IDLE_CHECK = "1"` in a temporary PowerShell session or enable the Windows workflow’s optional `idle` input for an additional 600-second test of the self-contained package. It opens the current day in a profile with 90 synthetic days of 40 rows each, samples process I/O and CPU, monitors profile changes and adds four assertions. Standard tests leave it disabled.
 
 ## 中文构建说明
 

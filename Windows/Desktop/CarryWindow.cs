@@ -13,7 +13,7 @@ internal sealed class CarryWindow : Companion
 {
     readonly DatePicker date;
     readonly CheckBox includeNotes = new() { Content = "显示说明，逐行选入", Margin = new Thickness(3,5,8,5) };
-    readonly CheckBox independent = new() { Content = "缺少稳定标识的行仅独立复制，不能自动去重", Margin = new Thickness(0,5,0,5) };
+    readonly CheckBox independent = new() { Content = "来源断开或标识不足时，允许独立复制，不能自动去重", Margin = new Thickness(0,5,0,5) };
     internal readonly StackPanel Rows = new();
     readonly TextBox preview = Input("续做预览", true);
     readonly Button add;
@@ -39,8 +39,9 @@ internal sealed class CarryWindow : Companion
         Bottom.Children.Add(preview);
         add = ActionButton("确认追加", Commit, true);
         Bar(Bottom, ActionButton("预览", Build), add, ActionButton("取消", Close));
-        independent.Click += (_,_) => Invalidate();
-        includeNotes.Click += (_,_) =>
+        independent.Checked += (_,_) => Invalidate();
+        independent.Unchecked += (_,_) => Invalidate();
+        void NotesChanged(object sender, RoutedEventArgs e)
         {
             foreach (var option in controls)
             {
@@ -50,7 +51,9 @@ internal sealed class CarryWindow : Companion
                 if (includeNotes.IsChecked != true) option.Value.Pick.IsChecked = false;
             }
             Invalidate();
-        };
+        }
+        includeNotes.Checked += NotesChanged;
+        includeNotes.Unchecked += NotesChanged;
         date.SelectedDateChanged += (_,_) =>
         {
             if (loading) return;
@@ -84,10 +87,10 @@ internal sealed class CarryWindow : Companion
         controls.Clear();
         Invalidate();
         header.Text = "读取中…";
-        Pending = Read(request,latest,requested,selected);
+        Pending = Read(request,latest,requested,selected,JournalView.Revision);
     }
 
-    async Task Read(int request, bool recent, DateOnly requested, int? selected)
+    async Task Read(int request, bool recent, DateOnly requested, int? selected, string revision)
     {
         string root = JournalView.Root;
         var target = Day.Today;
@@ -97,6 +100,12 @@ internal sealed class CarryWindow : Companion
                 (Day: (Snapshot?)Snapshot.Read(root, requested), Missing: Array.Empty<DateOnly>()));
             if (request != generation) return;
             Source = data.Day;
+            if (selected != null && Source?.Revision != revision)
+            {
+                Source = null;
+                header.Text = "来源已变化，请重新读取并选择。";
+                return;
+            }
             var gaps = data.Missing.Length == 0 ? "" : " · 无法读取 " + string.Join("、",data.Missing.Select(Day.Key));
             if (Source == null || Source.Date >= target)
             { header.Text = "没有找到记录，可手选更早的日期" + gaps; return; }
@@ -110,7 +119,7 @@ internal sealed class CarryWindow : Companion
                 bool task = CarryPlan.Eligible(row.Item);
                 if (!task && row.Item.Kind == Kind.Checkbox) continue;
                 if (task) tasks++;
-                unstable |= row.Identity == null;
+                unstable |= row.Identity == null || row.Item.Origin != null;
                 var panel = new DockPanel { Margin = new Thickness(0,4,0,4) };
                 var pick = NameOf(new CheckBox { Content = task ? "续做" : "附上", VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(4,4,10,4), IsChecked = task && row.Index == selected }, "选入续做 " + row.Item.Text);
@@ -128,7 +137,8 @@ internal sealed class CarryWindow : Companion
                 if (!task && includeNotes.IsChecked != true) panel.Visibility = Visibility.Collapsed;
                 controls[row.Index] = (pick,text);
                 Rows.Children.Add(panel);
-                pick.Click += (_,_) => Invalidate();
+                pick.Checked += (_,_) => Invalidate();
+                pick.Unchecked += (_,_) => Invalidate();
                 text.TextChanged += (_,_) => Invalidate();
             }
             independent.IsChecked = false;
@@ -151,7 +161,7 @@ internal sealed class CarryWindow : Companion
             { Message("请至少选择一项未完成待办，说明需另外勾选。"); return; }
             var target = Snapshot.Read(JournalView.Root,Day.Today);
             if (target.Error != null) throw new IOException("今天的记录无法读取，已保护原件。");
-            Plan = CarryPlan.Create(Source,target,chosen,independent.IsChecked == true);
+            Plan = CarryPlan.Create(JournalView.Root,Source,target,chosen,independent.IsChecked == true);
             preview.Text = Markdown.Encode(Plan.Items);
             add.IsEnabled = Plan.Items.Length > 0;
             Message($"目标 {Day.Key(target.Date)} · 跳过重复 {Plan.Duplicates} 项 · 独立复制 {Plan.Copies} 项。请核对标题和正文。");

@@ -48,14 +48,20 @@ internal static partial class Checks
             watcher.Renamed += (_, _) => Interlocked.Increment(ref changes);
             watcher.Error += (_, _) => Interlocked.Increment(ref changes);
             watcher.EnableRaisingEvents = true;
+            var baseline = DayFile.Open(profile, today);
+            var start = child.IO;
             var cpu = process.TotalProcessorTime;
             var timer = Stopwatch.StartNew();
             Require(!child.WaitForExit(600000), "packaged app stayed alive");
             timer.Stop();
+            var end = child.IO;
             process.Refresh();
+            Console.WriteLine($"Idle I/O: reads {end.reads-start.reads}, writes {end.writes-start.writes}, " +
+                $"read bytes {end.bytesRead-start.bytesRead}, written bytes {end.bytesWritten-start.bytesWritten}");
             Console.WriteLine($"Idle 90 x 40: {timer.Elapsed.TotalSeconds:F3} s, " +
                 $"CPU {(process.TotalProcessorTime - cpu).TotalSeconds:F3} s, profile events {changes}");
-            Require(Panel(child.Id) != IntPtr.Zero && changes == 0, "journal stayed open without profile writes");
+            Require(Panel(child.Id) != IntPtr.Zero && changes == 0 && baseline.Unchanged() &&
+                !File.Exists(Path.Combine(profile, "quick-key.txt")), "journal stayed open without profile writes");
         }
         finally { StopOwnChild(child); }
     }

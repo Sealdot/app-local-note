@@ -23,6 +23,7 @@ public partial class JournalWindow
     internal bool busy;
     bool ToolOpen => busy || tool?.IsVisible == true || quick?.Visible == true;
     internal string Root => root;
+    internal string Revision => file?.Revision ?? "";
     internal bool Locked => recoveryFailure != null;
     internal Snapshot? Draft => dirty ? new(Date, Editor.Document, file!.Revision, Draft: true) : null;
     internal bool CanAppend => !busy && !Locked && composing == null && !exporting;
@@ -103,13 +104,14 @@ public partial class JournalWindow
         DayFile? target;
         try { target = DayFile.Open(root, date); }
         catch (Exception e) when (DayFile.IsStorageError(e)) { target = null; }
-        if (row != null && (target == null || row.Resolve(target.Saved, target.Revision) < 0))
+        var same = date == Date && !overview && file != null && target?.Revision == file.Revision;
+        if (row != null && (target == null || row.Resolve(same ? Editor.Document : target.Saved, target.Revision) < 0))
         { caller.Message("原行已变化或无法确认身份，请刷新后重试。"); return false; }
-        if (date != Date || overview || file == null || target?.Revision != file.Revision)
+        if (!same)
             if (!Navigate(date)) return false;
         if (row != null)
         {
-            int i = row.Resolve(Editor.Document, file!.Revision);
+            int i = file == null ? -1 : row.Resolve(Editor.Document, file.Revision);
             if (i < 0) { caller.Message("记录已变化，请刷新。"); return false; }
             if (Editor.Reveal(i,i)) RenderRows(false);
             ClearSelection();
@@ -135,6 +137,7 @@ public partial class JournalWindow
     {
         if (!CanAppend) throw new IOException("当前无法写入，请稍后重试");
         if (date != Day.Today) throw new IOException("日期已变化，请再次确认");
+        if (plan?.Source.Date == Date && dirty) throw new IOException("来源仍在编辑，请先保存后重新预览");
         bool current = date == Date;
         if (current && (file == null || failed || (dirty && plan != null)))
             throw new IOException("请先处理目标日的保存问题");
@@ -144,7 +147,7 @@ public partial class JournalWindow
             retained.TryGetValue(date, out var history) && history.Revision == target.Revision
                 ? history.Editor : new Outline(target.Saved);
         if (!editor.Append(entries, target.Save)) throw new IOException("没有新增项目");
-        retained.Clear();
+        foreach (var old in retained.Keys.Where(d => d != date && d != Date).ToArray()) retained.Remove(old);
         retained[date] = (editor, target.Revision);
         if (current)
         {
@@ -160,6 +163,7 @@ public partial class JournalWindow
             SetStatus();
         }
         if (overview) DrawMonth();
+        if (tool is ReviewWindow { IsVisible: true } review) review.Load(review.Monday);
     }
 
     internal void ResetAfterRestore(string? failure)

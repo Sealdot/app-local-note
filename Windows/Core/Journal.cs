@@ -43,8 +43,11 @@ public sealed record JournalRow(Snapshot DayView, int Index, int[] Parents)
     public Entry Item => Document.Items[Index];
     public string Path => string.Join(" › ", Parents.Select(i => Document.Items[i].Text));
     public ItemRef? Identity => Document.Identity(Item);
-    public string Key => Identity?.Key ?? $"{Document.DateKey}/{DayView.Revision}/{Index}";
-    public string Root => Item.Origin?.Root.Key ?? Key;
+    // A draft's disk revision is unchanged when rows are moved or deleted.
+    // Only use an ordinal against the identical unedited byte sequence.
+    public string Key => Identity?.Key ?? (DayView.Draft ? $"{Document.DateKey}/draft/{Item.Id}" :
+        $"{Document.DateKey}/{DayView.Revision}/{Index}");
+    public string Root => Identity != null ? Item.Origin?.Root.Key ?? Key : Key;
     public bool Pending => Item.Kind == Kind.Checkbox && !Item.Struck;
     public string Caption => (Item.Kind switch
     {
@@ -93,6 +96,7 @@ public static class Journal
         CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(query)) return new([], []);
+        query = query.Trim();
         List<JournalRow> hits = [];
         List<Snapshot> errors = [];
         IEnumerable<DateOnly> dates = all ? Dates(root, draft, token).Distinct().OrderBy(d => d > today).ThenByDescending(d => d)

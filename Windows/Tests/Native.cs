@@ -87,6 +87,10 @@ internal static partial class Checks
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(SafeProcessHandle process, uint ms);
     [DllImport("kernel32.dll")] static extern bool GetExitCodeProcess(SafeProcessHandle process, out int code);
     [DllImport("kernel32.dll")] static extern bool TerminateProcess(SafeProcessHandle process, uint code);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Counters { public ulong reads, writes, other, bytesRead, bytesWritten, bytesOther; }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetProcessIoCounters(SafeProcessHandle process, out Counters counters);
     [DllImport("user32.dll")] static extern uint WaitForInputIdle(SafeProcessHandle process, uint ms);
     sealed class Child(Info info) : IDisposable
     {
@@ -95,6 +99,7 @@ internal static partial class Checks
         public bool WaitForExit(uint ms) => WaitForSingleObject(handle,ms) == 0;
         public bool WaitForInputIdle(uint ms) => Checks.WaitForInputIdle(handle,ms) == 0;
         public bool HasExited => WaitForExit(0);
+        public Counters IO => GetProcessIoCounters(handle,out var counters) ? counters : throw new Win32Exception();
         public int ExitCode => GetExitCodeProcess(handle,out int code) ? code : throw new Win32Exception();
         public void Kill() => TerminateProcess(handle,1);
         public void Dispose() => handle.Dispose();
