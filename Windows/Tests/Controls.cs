@@ -49,6 +49,10 @@ internal static partial class Checks
     static void NativeControls()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // Tests drive WPF without Application.Run. Install the UI context that Run would
+        // normally provide before raising events with asynchronous continuations.
+        System.Threading.SynchronizationContext.SetSynchronizationContext(
+            new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         Layout();
         ToolAppearanceChecks();
         ExportControls();
