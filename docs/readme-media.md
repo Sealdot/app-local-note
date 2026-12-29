@@ -1,14 +1,14 @@
 # README 截图来源与版本核验
 
-## Windows 0.1.0-preview.1
+## Windows 0.4.0-preview.1
 
-[大纲](assets/readme/windows-outline.png)和[月历](assets/readme/windows-calendar.png)来自 [Windows 构建与测试](https://github.com/Sealdot/app-local-note/actions/runs/52029817799) 的原生 WPF 控件。该次构建对应 `a169ee59bf746d4d150e473b23740519c2efcde6`。两张图均为 912 × 1120 像素，使用虚构日文件，独立测试桌面只渲染应用窗口。截图分别展示 2026 年 12 月 25 日的大纲和 2027 年 1 月的月历，不包含实际托盘或用户桌面。
+[大纲](assets/readme/windows-outline.png)和[月历](assets/readme/windows-calendar.png)来自 [Windows 构建与测试](https://github.com/Sealdot/app-local-note/actions/runs/52436546383) 的原生 WPF 控件。该次构建对应 `24c5fa78540dcfee5593e6af54ae195b7acb6077`。两张图均为 880 × 1120 像素，使用虚构日文件，独立测试桌面只渲染应用窗口。截图分别展示 2026 年 12 月 25 日的大纲和 2027 年 1 月的月历，不包含实际托盘或用户桌面。
 
 复验可按 [Windows 构建指南](../Windows/README.md) 运行打包测试。[控件测试](../Windows/Tests/Controls.cs) 在输出目录的“验收 数据”文件夹内生成各包的图片。下列 SHA-256 对应本次自包含版的原始截图。
 
 ```text
-0b6b8f74cfad31ae4e91ebe50cf5ccbff211b38a49b9b08459d00f2c66c92420  windows-outline.png
-96691cc67d1a00ae4cd26ee968a5a53163ee533048575375c8d9a60bf335fc8b  windows-calendar.png
+df637761985f2aa44b24f2f17d7687bbcd10ef93112333089cb350947ba26011  windows-outline.png
+c0768eb1008f6866aba524240d9e1bdcfa3f7728a950cd5774b5c34ef8bc64d4  windows-calendar.png
 ```
 
 ## macOS v0.3.0 首页截图

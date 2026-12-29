@@ -2,12 +2,24 @@
 
 [构建与复现](README.md) · [安装和操作](INSTALL.md) · [核心回归](Tests/FeatureChecks.cs) · [WPF 场景](Tests/FeatureControls.cs) · [备份与中断恢复](Tests/ArchiveChecks.cs)
 
-Windows 11 x64（10.0.26300），PowerShell 7.6.9，.NET SDK 10.0.405，运行时 10.0.16。本轮为未签名的离线预览版。自包含包 274 个文件，依赖运行时包 7 个文件。每包分别解压、比对清单，分别通过 **392 项断言**。两包使用同一套用例，计数不相加。
+[Windows 构建和测试](https://github.com/Sealdot/app-local-note/actions/runs/52436546383)使用 [`24c5fa7`](https://github.com/Sealdot/app-local-note/commit/24c5fa78540dcfee5593e6af54ae195b7acb6077) 的应用源码，在 Windows Server 2025 x64 上运行，.NET SDK 10.0.405，运行时 10.0.16。Windows 11 x64 的发行包为未签名离线预览版。自包含 ZIP 里有 274 个文件，小包里有 7 个文件。分别解压、比对清单后，每包通过 **468 项断言**。两个包跑同一套用例，计数不相加。
 
-- 核心与文件共 256 项，包含原有的 132 项、Archive v1 的 50 项和新增的 74 项。
-- 私有 Win32 桌面上的布局、编辑、导出及新功能 WPF 交互共 116 项，累计 372 项。
+- 核心与文件共 261 项，包含基础回归 132 项、Archive v1 的 52 项和六项功能相关的 77 项。
+- 私有 Win32 桌面上的布局、编辑、导出及新功能 WPF 交互共 187 项，累计 448 项。
 - 每个解压包再做 20 项检查，包括无面板启动、第二次启动唤起单实例、UI Automation 读取界面与勾选、写入后终止测试进程、重启后确认父项与月历 3/4。
 - 只用虚构档案和临时目录。测试进程先核对私有桌面名称。没有切换用户桌面、操作真实笔记、占用全局快捷键、访问系统剪贴板或接入远端同步。
+
+## 窗口响应
+
+[计时用例](Tests/TimingChecks.cs)在自包含包的同次构建中运行。它使用独立桌面和同版 WPF 控件，预热 3 次后测量 30 次。日期样本共 90 天，每天 40 行。时间从应用内调用或设置搜索词开始，直到控件可见、窗口调度队列处理完毕。未计入物理键盘、系统热键唤起或屏幕刷新。
+
+| 操作 | 中位数 | P95 |
+| --- | ---: | ---: |
+| 打开快记窗口 | 3.8 ms | 4.9 ms |
+| 打开 280 行的周回顾，首批 32 行可选 | 67.5 ms | 181.1 ms |
+| 近 90 天搜索，含 150 ms 输入等待 | 207.7 ms | 240.4 ms |
+
+[早期测量](https://github.com/Sealdot/app-local-note/actions/runs/52435388962)中，周回顾一次创建 280 行控件的 P95 为 397.9 ms。新版滚动时补充后续行，筛选与周报使用整周记录。另用 70 行验证从第 1 行到第 70 行的跨页选择。两次构建使用不同的托管运行器，这些数据只描述所列环境。可另查[同版空闲观察](https://github.com/Sealdot/app-local-note/actions/runs/52436708640)，单独记录十分钟内的进程读写、CPU 和数据目录事件。
 
 ## 覆盖边界
 
@@ -24,8 +36,8 @@ Windows 11 x64（10.0.26300），PowerShell 7.6.9，.NET SDK 10.0.405，运行�
 | A07 | 检查默认不注册热键、空查询不读历史、无持久索引。集成版可设 `LOCALNOTE_IDLE_CHECK=1` 对解压的自包含进程额外观测 600 秒，记录进程 I/O、CPU 和数据目录变化，并检查面板、当日日文件和快捷键配置。未做系统级网络追踪。 |
 | W01 | 周一到周日、周日边界、跨年、翻周和返回，原选中日不变。 |
 | W02 | 混合任务、手动划线、编号、其他记录、父路径、全部原序、未来分组和待跟进筛选。 |
-| W03 | 选择与勾选独立，已选数量、父标题开关及精确输出。未选备注、ID 和元数据不进稿。 |
-| W04 | 手改后切换格式、周次、保存原文、重开与恢复仍保留当前稿，并提示来源变化。本分支每周一份会话稿，两种格式分别记稿由集成版另验。未实点重建确认或系统复制。 |
+| W03 | 选择与勾选独立。与 Swift 的周报样例逐字节比对，两个子项共用的父标题只出现一次。另测去掉父标题、跨年周、未来安排及纯文本。未选备注、ID 和元数据不进稿。 |
+| W04 | 手改后切换格式、周次、保存原文、重开与恢复仍保留当前稿，并提示来源变化。每周的 Markdown 和纯文本可分别修改，切换后恢复各自内容，复制状态互不影响。未实点重建确认或系统复制。 |
 | W05 | 区分草稿、空文件、无文件、仅记录和损坏日，已验证坏日不遮蔽其他结果。月历纯记录日有点且不增加完成数。 |
 | W06 | 跨日同源任务取该周末次状态，已完成不再列为待跟进。另一周的状态不回写历史。 |
 | Q01 | 使用模拟注册器验证默认、占用、替换、重启加载和清除，未注册真实系统热键。 |
@@ -36,8 +48,8 @@ Windows 11 x64（10.0.26300），PowerShell 7.6.9，.NET SDK 10.0.405，运行�
 | S01 | 今天及前 89 天、前 90 天、未来、全部范围和空查询。 |
 | S02 | 中文、忽略英文大小写、特殊字符、同一行多次命中只返回一次，父路径及定位展开折叠。 |
 | S03 | 快速换词、换范围、取消、关闭、坏日提示。未人为倒置磁盘线程完成顺序。 |
-| S04 | 定位后改词并返回时重新查询，核对范围、同名重建身份拒绝跳转与保存失败留在结果。长列表精确滚动位置和搜索框方向键另验。 |
-| C01 | 最近有内容日跳过空周末、保留纯记录周日、提示坏日。可手选更早日期，未实点系统日期选择器。 |
+| S04 | 定位后改词并返回时重新查询，核对范围、同名重建身份拒绝跳转与保存失败留在结果。用键盘从搜索框进入匹配列表、回车定位、返回、Esc 清空。另查 68 条命中的计数。长列表精确滚动位置未人工核对。 |
+| C01 | 自动查找范围为前 14 天。最近有内容日跳过空周末、保留纯记录周日、提示坏日。可手选更早日期，未实点系统日期选择器。 |
 | C02 | 只列未完成且未划线的非空待办，已勾父项只作文字路径，说明须明确选择。 |
 | C03 | 同父不同 ID、同名、改写、路径合并和右键指定行预选。 |
 | C04 | 周五至周一至周二，重开后按根来源去重，包括已勾目标。普通粘贴不继承关联。批量撤销、重做恢复关系。 |
@@ -66,6 +78,10 @@ Windows 11 x64（10.0.26300），PowerShell 7.6.9，.NET SDK 10.0.405，运行�
 
 原有 9 份 Swift 虚构日文件保留 JSON、时间、UUID、顺序、计数和 Markdown 比对。另测 Unicode、混合换行、空行、编号与项目符号、转义、无效字符、错误扩展名、文件占用和原件保护。用测试回调选择文件位置，WPF 按钮、模态失焦、草稿导出、文件写入和恢复保存采用实际代码。未实点系统文件夹、另存为或覆盖确认对话框。
 
-The unsigned Windows x64 archives each passed 392 assertions using fictional profiles. A separate Win32 desktop hosts the native tests. The suite covers 256 core and file assertions, 116 WPF assertions and 20 extracted-process checks. Clipboard data stays in memory. System dialogs, physical IME input, global key registration, real foreground handoff, assistive technology, power loss and large-scale performance require separate checks. This build provides local storage only.
+## English summary
+
+Each unsigned Windows x64 archive passed 468 assertions with synthetic data on Windows Server 2025. A separate Win32 desktop hosts the native tests. The suite covers 261 core and file assertions, 187 WPF assertions and 20 extracted-process checks. Clipboard data stays in memory. System dialogs, physical IME input, global key registration, real foreground handoff, assistive technology, power loss and large-scale performance require separate checks. This build provides local storage only.
+
+### Fixture origin
 
 The original v0.2.1 Swift fixture mapping contained 9,773 bytes with SHA-256 `65a6232b2e3ebb03b5b1f0e1f6e0229baafdd4fc6407e8e27ad6419512e6f864`. ArchiveV1 adds seven independent synthetic Swift days and a manifest. Keep personal data out of the fixture tree.
