@@ -11,6 +11,8 @@ using System.Threading;
 namespace LocalNote.Core;
 
 public sealed record ExportResult(string Directory, int Written, int Skipped, string[] Failures, int Unprocessed);
+public sealed record ExportPreview(DateOnly From, DateOnly To, int Ready, int Empty, int Missing,
+    string[] Failures, string? DraftDate);
 public sealed record RestoreEntry(string DateKey, string Kind, string LocalText, string BackupText)
 {
     internal string? LocalHash { get; init; }
@@ -132,6 +134,37 @@ public static class Archive
         for (int i = 2; File.Exists(path) || Directory.Exists(path); i++)
             path = Path.Combine(parent, $"{name}-{i}");
         return path;
+    }
+
+    // A preview must not create the destination, flush the editor, or silently forget its draft.
+    public static ExportPreview PreviewExport(string daysDir, DateOnly? from, DateOnly? to,
+        Day? draft = null, CancellationToken cancel = default)
+    {
+        var days = Folder(daysDir);
+        var keys = new SortedSet<string>(Keys(days), StringComparer.Ordinal);
+        if (draft != null) keys.Add(draft.DateKey);
+        if (keys.Count == 0 && (from == null || to == null)) throw new InvalidDataException("还没有可导出的记录。");
+        DateOnly start = from ?? Date(keys.Min), end = to ?? Date(keys.Max);
+        if (start > end) throw new ArgumentException("起始日不能晚于结束日。");
+        int ready = 0, empty = 0, missing = end.DayNumber - start.DayNumber + 1;
+        var errors = new List<string>();
+        string? draftDate = null;
+        foreach (var key in keys.GetViewBetween(Day.Key(start), Day.Key(end)))
+        {
+            cancel.ThrowIfCancellationRequested();
+            --missing;
+            try
+            {
+                bool pending = draft?.DateKey == key;
+                if (pending) draftDate = key;
+                var day = pending ? draft! : Document(key, Read(FileOf(days, key)));
+                if (day.Items.All(x => string.IsNullOrWhiteSpace(x.Text))) ++empty;
+                else ++ready;
+            }
+            catch (Exception e) when (DayFile.IsStorageError(e) || e is InvalidDataException)
+            { errors.Add($"{key} · {e.Message}"); }
+        }
+        return new(start, end, ready, empty, missing, errors.ToArray(), draftDate);
     }
 
     // Iterating existing files instead of every day also handles very sparse date ranges.

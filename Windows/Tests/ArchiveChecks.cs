@@ -49,6 +49,12 @@ internal static class ArchiveChecks
             }
             Check(Archive.Preview(days, copy).Entries.All(e => e.Kind == "same"), "identical round trip");
             Check(Archive.Backup(days, root) != copy, "no backup overwrite");
+            var range = Archive.PreviewExport(days, new(2026,12,14), new(2026,12,20));
+            Check(range is { Ready: 5, Missing: 1, Empty: 1, Failures.Length: 0, DraftDate: null }, "preview exact counts");
+            var draft = Day.Empty(new(2026,12,20)) with { Items = [new Entry { Text = "还没保存" }] };
+            var all = Archive.PreviewExport(days, null, null, draft);
+            Check(all is { Ready: 7, Missing: 0, Empty: 1, DraftDate: "2026-12-20" } &&
+                all.To == new DateOnly(2026,12,21) && !File.Exists(Local(20)), "all dates includes unsaved draft without writing");
             var export = Archive.Export(days, root, new(2026,12,14), new(2026,12,20));
             Check(export is { Written: 5, Skipped: 2, Failures.Length: 0, Unprocessed: 0 }, "inclusive dates and empty day");
             const string text = "- [ ] 灰度发布\n\t- [x] ~~核对名单~~\n\t- [ ] 确认上线时间\n\t私人备注：周一先单独问小林";

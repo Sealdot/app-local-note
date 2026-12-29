@@ -25,21 +25,66 @@ internal sealed class ArchiveWindow : Companion
     {
         days = Path.Combine(view.Root,"days");
         from = Picker("起始日期",Journal.Monday(view.Date));
-        to = Picker("结束日期",view.Date);
+        to = Picker("结束日期",WeekEnd(Journal.Monday(view.Date)));
+        Bar(Toolbar, ActionButton("本周", () => SelectWeek(0)), ActionButton("上周", () => SelectWeek(-7)),
+            ActionButton("全部日期", () => _ = PreviewRange(true)), ActionButton("预览导出范围", () => _ = PreviewRange(false)));
         Bar(Toolbar, Note("从"), from, Note("至"), to, ActionButton("导出 Markdown…", () => Pick("export")));
         Bar(Toolbar, ActionButton("备份全部日文件…", () => Pick("backup")),
             ActionButton("选择备份并预演…", () => Pick("preview")));
-        Toolbar.Children.Add(Note("导出包含起止日期。备份只含日文件与清单。恢复默认补缺，差异项保留本机。当前为离线模式。"));
+        Toolbar.Children.Add(Note("整日导出含私人备注和已折叠内容。备份只含明文日文件与校验清单。恢复默认只补缺失日期。"));
         Body.Children.Add(ScrollList(PreviewRows));
         cancel = ActionButton("取消操作",() => current?.Cancel());
         cancel.IsEnabled = false;
         restore = ActionButton("确认恢复…", () => _ = ApplyPlan(false),true);
         restore.IsEnabled = false;
+        from.SelectedDateChanged += (_, _) => { if (Plan == null) PreviewRows.Children.Clear(); };
+        to.SelectedDateChanged += (_, _) => { if (Plan == null) PreviewRows.Children.Clear(); };
         Bar(Bottom, restore, cancel, ActionButton("关闭",Close));
         Closing += (_,e) => { if (current != null) { current.Cancel(); e.Cancel = true; } };
         Bottom.Children.Remove(Feedback);
         Bottom.Children.Add(new ScrollViewer { Content = Feedback, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             MaxHeight = 115 });
+    }
+
+    static DateOnly WeekEnd(DateOnly monday) =>
+        monday.AddDays(Math.Min(6, DateOnly.MaxValue.DayNumber - monday.DayNumber));
+
+    void SelectWeek(int offset)
+    {
+        var monday = Journal.Monday(Day.Today).AddDays(offset);
+        from.SelectedDate = monday.ToDateTime(TimeOnly.MinValue);
+        to.SelectedDate = WeekEnd(monday).ToDateTime(TimeOnly.MinValue);
+        _ = PreviewRange(false);
+    }
+
+    internal async Task PreviewRange(bool all)
+    {
+        if (current != null || JournalView.Locked) return;
+        DateOnly? start = !all && from.SelectedDate is DateTime f ? DateOnly.FromDateTime(f) : null;
+        DateOnly? end = !all && to.SelectedDate is DateTime t ? DateOnly.FromDateTime(t) : null;
+        if (!all && (start == null || end == null)) { Message("请选择完整的日期范围。"); return; }
+        var draft = JournalView.Draft?.Document;
+        ClearPlan();
+        Begin(true);
+        var token = current!.Token;
+        try
+        {
+            var summary = await Task.Run(() => Archive.PreviewExport(days, start, end, draft, token));
+            if (all)
+            {
+                from.SelectedDate = summary.From.ToDateTime(TimeOnly.MinValue);
+                to.SelectedDate = summary.To.ToDateTime(TimeOnly.MinValue);
+            }
+            PreviewRows.Children.Add(Note($"导出预览    {Day.Key(summary.From)} — {Day.Key(summary.To)}", 16));
+            PreviewRows.Children.Add(Note($"有内容 {summary.Ready} 天    空白 {summary.Empty} 天    缺失 {summary.Missing} 天    无法读取 {summary.Failures.Length} 天",14));
+            if (summary.DraftDate != null)
+                PreviewRows.Children.Add(Note($"{summary.DraftDate} 含未保存草稿，批量导出前须保存成功。"));
+            foreach (string failure in summary.Failures) PreviewRows.Children.Add(Note(failure));
+            Message("预览未写入文件。导出时将重新读取，以实际保存的内容为准。");
+        }
+        catch (OperationCanceledException) { Message("已取消预览。"); }
+        catch (Exception ex) when (Expected(ex)) { Message("无法预览。" + ex.Message); }
+        finally { End(); }
     }
 
     void Pick(string mode)
