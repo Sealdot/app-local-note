@@ -79,7 +79,7 @@ internal static partial class Checks
         Click(view.CalendarButton);
         Require(!view.ExportButton.IsVisible, "calendar has no ambiguous export");
         Click(view.Cells.Children.OfType<Button>().Single(b => (DateOnly)b.Tag == SampleDate));
-        Require(view.ExportButton.IsVisible && view.ExportButton.IsEnabled, "export selected day");
+        Require(view.MoreButton.IsVisible && view.ExportButton.IsEnabled, "export selected day");
 
         void Export(string target, bool confirm = true, Action? modal = null)
         {
@@ -94,7 +94,8 @@ internal static partial class Checks
                 dialog.FileName = target;
                 return confirm;
             };
-            Click(view.ExportButton);
+            view.ExportButton.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Pump();
             Require(calls == 1 && view.IsVisible, "one export, panel remains open");
         }
 
@@ -141,7 +142,7 @@ internal static partial class Checks
         timer.Tick += (_, _) => { timer.Stop(); wait.Continue = false; };
         timer.Start();
         Dispatcher.PushFrame(wait);
-        Require(view.Retry.IsVisible && (string)view.ExportButton.Content == "导出草稿",
+        Require(view.Retry.IsVisible && ((string)view.ExportButton.Header).Contains("导出草稿"),
             "pending save resumes and reports external conflict");
 
         view.Fields[2].Text = "冲突后续写 📝";

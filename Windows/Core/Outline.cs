@@ -17,7 +17,7 @@ public readonly record struct SpanRows(Caret Start, Caret End)
         (index == Start.Row ? Start.Offset : 0, index == End.Row ? End.Offset : item.Text.Length);
 }
 
-public sealed class Outline(Day day)
+public sealed partial class Outline(Day day)
 {
     public Day Document { get; private set; } = day;
     public Entry[] Rows => Document.Items;
@@ -35,6 +35,7 @@ public sealed class Outline(Day day)
         var (previous, pos) = from[^1];
         from.RemoveAt(from.Count - 1);
         Document = previous with { UpdatedAt = Day.Now() };
+        RefreshFolds();
         Focus = pos;
         typingId = null;
         return true;
@@ -60,7 +61,8 @@ public sealed class Outline(Day day)
         return end;
     }
 
-    bool Commit(List<Entry> list, Caret before, Caret after, HashSet<string>? parents = null, string? typing = null)
+    bool Commit(List<Entry> list, Caret before, Caret after, HashSet<string>? parents = null, string? typing = null,
+        Action<Day>? persist = null)
     {
         var now = Day.Now();
         if (parents is { Count: > 0 })
@@ -79,6 +81,8 @@ public sealed class Outline(Day day)
         }
 
         if (list.SequenceEqual(Rows)) return false;
+        var next = Document with { Items = list.ToArray(), UpdatedAt = now };
+        persist?.Invoke(next);
         long ticks = Environment.TickCount64;
         if (typing == null || typing != typingId || Focus != before || ticks - lastInput > 800)
         {
@@ -88,7 +92,8 @@ public sealed class Outline(Day day)
         redo.Clear();
         lastInput = ticks;
         typingId = typing;
-        Document = Document with { Items = list.ToArray(), UpdatedAt = now };
+        Document = next;
+        RefreshFolds();
         Focus = after;
         return true;
     }

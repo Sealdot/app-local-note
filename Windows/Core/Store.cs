@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace LocalNote.Core;
@@ -11,6 +12,14 @@ public sealed class DayFile
     public DateOnly Date { get; }
     public Day Saved { get; private set; }
     byte[]? baseline;
+    public string Revision { get; private set; } = "";
+    public bool Exists => baseline != null;
+    public bool Unchanged()
+    {
+        var current = Read();
+        return (current == null) == (baseline == null) && current.AsSpan().SequenceEqual(baseline) &&
+            (baseline != null || !File.Exists(Path + ".bak"));
+    }
 
     public static DayFile Open(string root, DateOnly date) => new(root, date);
 
@@ -25,10 +34,8 @@ public sealed class DayFile
             Saved = Day.Empty(date);
             return;
         }
-        var bytes = baseline.AsSpan();
-        if (bytes.StartsWith(System.Text.Encoding.UTF8.Preamble)) bytes = bytes[3..];
-        Saved = JsonSerializer.Deserialize<Day>(bytes, Day.Json) ?? throw new JsonException();
-        Saved.Check(date);
+        Saved = Day.Decode(baseline, date);
+        Revision = Convert.ToHexString(SHA256.HashData(baseline));
     }
 
     byte[]? Read()
@@ -55,12 +62,12 @@ public sealed class DayFile
                 stream.Flush(flushToDisk: true);
             }
             // Refuse external changes, including a file created, removed or damaged since loading.
-            var current = Read();
-            if ((current == null) != (baseline == null) || !current.AsSpan().SequenceEqual(baseline))
+            if (!Unchanged())
                 throw new IOException("文件已被其他程序修改");
             if (baseline == null) File.Move(temp, Path);
             else File.Replace(temp, Path, Path + ".bak");
             baseline = bytes;
+            Revision = Convert.ToHexString(SHA256.HashData(bytes));
             Saved = day;
         }
         finally

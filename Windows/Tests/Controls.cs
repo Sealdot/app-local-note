@@ -49,6 +49,7 @@ internal static partial class Checks
     static void NativeControls()
     {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        Layout();
         ExportControls();
         bool pickerOpened = false;
         var view = new JournalWindow(work, _ => { pickerOpened = true; return false; });
@@ -130,7 +131,7 @@ internal static partial class Checks
         hold.Start();
         Dispatcher.PushFrame(delay);
         Require(view.Editor.Rows[1].Text != "拼音组合中", "timer must not commit IME pre-edit");
-        view.ExportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        view.ExportButton.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Require(!pickerOpened && view.Editor.Rows[1].Text != "拼音组合中", "no export during IME pre-edit");
         Require(!view.Handle(Key.Enter,ModifierKeys.None) && !view.Handle(Key.ImeProcessed,ModifierKeys.None),
             "IME owns Enter while composing");

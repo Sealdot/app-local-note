@@ -1,0 +1,47 @@
+{
+  "dateKey" : "2026-12-18",
+  "fileID" : "00000000-0000-4000-8000-202612180000",
+  "items" : [
+    {
+      "checked" : false,
+      "createdAt" : "2026-12-18T01:15:00Z",
+      "depth" : 0,
+      "id" : "00000000-0000-4000-8000-202612180001",
+      "kind" : "checkbox",
+      "manualStrikethrough" : false,
+      "text" : "灰度发布",
+      "updatedAt" : "2026-12-18T01:15:00Z"
+    },
+    {
+      "checked" : true,
+      "createdAt" : "2026-12-18T01:15:00Z",
+      "depth" : 1,
+      "id" : "00000000-0000-4000-8000-202612180002",
+      "kind" : "checkbox",
+      "manualStrikethrough" : false,
+      "text" : "核对名单",
+      "updatedAt" : "2026-12-18T01:15:00Z"
+    },
+    {
+      "checked" : false,
+      "createdAt" : "2026-12-18T01:15:00Z",
+      "depth" : 1,
+      "id" : "00000000-0000-4000-8000-202612180003",
+      "kind" : "checkbox",
+      "manualStrikethrough" : false,
+      "text" : "确认上线时间",
+      "updatedAt" : "2026-12-18T01:15:00Z"
+    },
+    {
+      "checked" : false,
+      "createdAt" : "2026-12-18T01:15:00Z",
+      "depth" : 1,
+      "id" : "00000000-0000-4000-8000-202612180004",
+      "kind" : "text",
+      "manualStrikethrough" : false,
+      "text" : "私人备注：周一先单独问小林",
+      "updatedAt" : "2026-12-18T01:15:00Z"
+    }
+  ],
+  "updatedAt" : "2026-12-18T01:15:00Z"
+}
