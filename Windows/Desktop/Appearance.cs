@@ -129,14 +129,6 @@ public partial class JournalWindow
     {
         Preferences = Appearance.Load(root);
         RefreshAppearance();
-        Resources["PageBrush"] = colors.Paper;
-        Resources["SurfaceBrush"] = colors.Surface;
-        Resources["MainInk"] = colors.Text;
-        Resources["SecondaryInk"] = colors.Secondary;
-        Resources["DividerBrush"] = colors.Divider;
-        Resources["ActionBrush"] = colors.Accent;
-        Resources["OnAction"] = colors.OnAccent;
-        Resources["ActionTint"] = colors.Tint;
         DateButton.ContextMenu = new ContextMenu();
         DateButton.ContextMenu.Items.Add(AppearanceMenu());
         Activated += (_, _) => { if (Preferences.Mode == 0) RefreshAppearance(); };
@@ -148,6 +140,16 @@ public partial class JournalWindow
         if (darkMode == dark) return;
         darkMode = dark;
         colors.Set(Preferences, dark);
+        // WPF may freeze a brush stored in a shared style. DynamicResource lookups receive
+        // fresh snapshots, leaving the brushes held by live text editors mutable.
+        Resources["PageBrush"] = colors.Paper.Clone();
+        Resources["SurfaceBrush"] = colors.Surface.Clone();
+        Resources["MainInk"] = colors.Text.Clone();
+        Resources["SecondaryInk"] = colors.Secondary.Clone();
+        Resources["DividerBrush"] = colors.Divider.Clone();
+        Resources["ActionBrush"] = colors.Accent.Clone();
+        Resources["OnAction"] = colors.OnAccent.Clone();
+        Resources["ActionTint"] = colors.Tint.Clone();
     }
 
     internal void ChangeAppearance(Appearance value)
