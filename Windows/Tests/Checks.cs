@@ -193,6 +193,7 @@ internal static partial class Checks
             Samples();
             Editing();
             Protection();
+            checks += ArchiveChecks.Run();
             ExportFiles();
             RunDesktop(args);
             Console.WriteLine($"PASS {checks} assertions");

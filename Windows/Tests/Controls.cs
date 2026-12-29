@@ -59,6 +59,7 @@ internal static partial class Checks
         Pump();
         Require(view.Fields.Count == 8 && view.Progress.Text.Contains("1 / 4"), "real fields");
         Capture(view, "outline");
+        AppearanceChecks(view);
         var check = new CheckBoxAutomationPeer(Box(view,2));
         ((IToggleProvider)check.GetPattern(PatternInterface.Toggle)!).Toggle();
         Pump();

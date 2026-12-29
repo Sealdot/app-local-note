@@ -24,7 +24,6 @@ public partial class JournalWindow
     bool dragging;
     SpanRows? selection;
     bool HasMenu => Fields.Any(x => x.ContextMenu?.IsOpen == true);
-    static readonly Brush Selected = Ink("#E4F0FF"), Muted = Ink("#657384"), TextInk = Ink("#172330");
     internal SpanRows Range
     {
         get
@@ -95,7 +94,7 @@ public partial class JournalWindow
         }
         else
         {
-            var glyph = Label(Editor.Prefix(i), 14, "#566980");
+            var glyph = Label(Editor.Prefix(i), 14, colors.Secondary);
             mark = new Border { Child = glyph };
         }
         mark.Width = 32;
@@ -104,11 +103,11 @@ public partial class JournalWindow
         container.Children.Add(mark);
         var field = new TextBox
         {
-            Foreground = item.Struck ? Muted : TextInk,
+            Foreground = item.Struck ? colors.Secondary : colors.Text, CaretBrush = colors.Text,
             TextDecorations = item.Struck ? TextDecorations.Strikethrough : null,
             Text = item.Text, FontSize = 15, IsUndoEnabled = false, BorderThickness = new Thickness(0),
             Background = Brushes.Transparent, TextWrapping = TextWrapping.Wrap,
-            IsInactiveSelectionHighlightEnabled = true, SelectionBrush = Ink("#79B8FF"), SelectionOpacity = .56,
+            IsInactiveSelectionHighlightEnabled = true, SelectionBrush = colors.Accent, SelectionOpacity = .56,
             Padding = new Thickness(2, 6, 1, 6), MinHeight = 37, VerticalContentAlignment = VerticalAlignment.Center,
             AcceptsReturn = false, AllowDrop = false, Tag = i
         };
@@ -238,7 +237,7 @@ public partial class JournalWindow
         for (int i = range.Start.Row; i <= range.End.Row; ++i)
         {
             var (left, right) = range.Bounds(i, Editor.Rows[i]);
-            if (left == 0 && right == Fields[i].Text.Length) rows[i].Background = Selected;
+            if (left == 0 && right == Fields[i].Text.Length) rows[i].Background = colors.Selection;
             Fields[i].Select(left, right - left);
         }
         active = end;

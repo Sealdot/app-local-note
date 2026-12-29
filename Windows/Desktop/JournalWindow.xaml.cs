@@ -27,14 +27,13 @@ public partial class JournalWindow : Window
     bool overview, dirty, exiting, failed, exporting;
     static readonly CultureInfo Chinese = CultureInfo.GetCultureInfo("zh-CN");
     static Brush Ink(string color) => (Brush)new BrushConverter().ConvertFromString(color)!;
-    static readonly Brush[] Levels = new[] {"#F2F5F8", "#DFEEFF", "#BCD9FD", "#82B8FA", "#276AC2", "#123E84" }
-        .Select(Ink).ToArray();
     static Visibility ShowIf(bool yes) => yes ? Visibility.Visible : Visibility.Collapsed;
 
     internal JournalWindow(string dataRoot, Func<SaveFileDialog, bool?>? showExportDialog = null)
     {
         root = dataRoot;
         InitializeComponent();
+        InitializeAppearance();
         // A timer from a preceding edit must never end a live IME composition.
         save.Tick += (_, _) => { if (composing == null) Flush(); };
         AddButton.Click += (_, _) => AddRow();
@@ -53,18 +52,18 @@ public partial class JournalWindow : Window
         PreviewMouseMove += OnDrag;
         PreviewMouseLeftButtonUp += EndDrag;
         foreach (char c in "一二三四五六日")
-            Weekdays.Children.Add(Label(c.ToString(), 12, "#617286"));
-        Legend.Children.Add(Label("少  ", 12, "#526377"));
-        foreach (var color in Levels)
+            Weekdays.Children.Add(Label(c.ToString(), 12, colors.Secondary));
+        Legend.Children.Add(Label("少  ", 12, colors.Secondary));
+        foreach (var color in colors.Levels)
             Legend.Children.Add(new Border { Background = color, Width = 14, Height = 14,
                 Margin = new Thickness(2), CornerRadius = new CornerRadius(3) });
-        Legend.Children.Add(Label("  多", 12, "#526377"));
+        Legend.Children.Add(Label("  多", 12, colors.Secondary));
         Navigate(Day.Today);
     }
 
-    static TextBlock Label(string text, double size, string color) => new()
+    static TextBlock Label(string text, double size, Brush color) => new()
     {
-        Text = text, FontSize = size, Foreground = Ink(color),
+        Text = text, FontSize = size, Foreground = color,
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
     };
 
@@ -134,7 +133,7 @@ public partial class JournalWindow : Window
 
     void SetStatus()
     {
-        Dot.Fill = Ink(failed || file == null ? "#B64A25" : dirty ? "#AE7409" : "#208664");
+        Dot.Fill = failed || file == null ? colors.Warning : dirty ? colors.Pending : colors.Success;
         Retry.Visibility = ShowIf(failed);
         ExportButton.IsEnabled = !overview && file != null && Editor.Rows.Length > 0;
         ExportButton.Content = failed ? "导出草稿" : "导出";
@@ -175,13 +174,13 @@ public partial class JournalWindow : Window
             };
             if (show(dialog) != true) return;
             Markdown.WriteFile(dialog.FileName, day.Items);
-            ExportMessage.Foreground = Ink("#18684F");
+            ExportMessage.Foreground = colors.Success;
             ExportMessage.Text = $"已导出 {day.DateKey} 的" + (failed ? "草稿" : "大纲");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException or ExternalException)
         {
-            ExportMessage.Foreground = Ink("#B64A25");
+            ExportMessage.Foreground = colors.Warning;
             ExportMessage.Text = e switch
             {
                 System.Text.EncoderFallbackException => "导出失败，文字中有无效字符，请检查后重试。",
@@ -271,18 +270,18 @@ public partial class JournalWindow : Window
             string detail = stats == null ? "无法读取，已保护" : $"已完成 {stats.Value.Completed} / {stats.Value.Total}";
             var title = $"{Day.Key(date)}  {detail}";
             var content = new StackPanel();
-            string color = level >= 4 ? "#FFFFFF" : date.Month != month.Month && level == 0 ? "#798799" : "#152A48";
+            Brush color = date.Month != month.Month && level == 0 ? colors.Secondary : colors.LevelText[level];
             var number = Label(date.Day.ToString(), 15, color);
             number.FontWeight = date == Date || date == Day.Today ? FontWeights.Bold : FontWeights.Medium;
             content.Children.Add(number);
             content.Children.Add(Label(stats == null ? "!" : stats.Value.Total == 0 ? "" :
-                $"{stats.Value.Completed}/{stats.Value.Total}", 11, stats == null ? "#B44228" : color));
+                $"{stats.Value.Completed}/{stats.Value.Total}", 11, stats == null ? colors.Warning : color));
             var cell = new Button
             {
-                Content = content, Tag = date, Background = Levels[level], ToolTip = title,
+                Content = content, Tag = date, Background = colors.Levels[level], ToolTip = title,
                 Margin = new Thickness(2.5), Padding = new Thickness(0),
                 BorderThickness = new Thickness(date == Date ? 2 : 1),
-                BorderBrush = date == Date ? Ink("#12366C") : date == Day.Today ? Ink("#497BB0") : Brushes.Transparent
+                BorderBrush = date == Date ? colors.Text : date == Day.Today ? colors.Accent : Brushes.Transparent
             };
             AutomationProperties.SetName(cell, title);
             cell.Click += (_, _) => Navigate(date);
