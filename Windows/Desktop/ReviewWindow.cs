@@ -13,20 +13,34 @@ internal sealed class ReportDraft
     internal readonly HashSet<string> Selection = [];
     // Each format is editable. Switching a combo box must not relabel or discard a manual draft.
     readonly string[] texts = ["", ""];
-    readonly string?[] sources = new string?[2];
-    readonly bool[] stale = new bool[2];
+    readonly bool[] unsent = new bool[2];
     internal int Format;
     internal bool WithPaths = true;
-    internal string Text { get => texts[Format]; set => texts[Format] = value; }
-    internal string? Basis { get => sources[Format]; set => sources[Format] = value; }
-    internal bool Stale { get => stale[Format]; set => stale[Format] = value; }
+    internal string Text
+    {
+        get => texts[Format];
+        set { texts[Format] = value; unsent[Format] = value.Length > 0; }
+    }
+    internal string? Basis;
+    internal bool Stale;
     internal bool HasContent => texts.Any(text => text.Length > 0);
-    internal void Invalidate() { Array.Fill(stale, true); Selection.Clear(); }
+    internal bool HasUnsentEdits => unsent.Any(flag => flag);
+    internal void MarkCopied() => unsent[Format] = false;
+    internal void Build(WeekReview week, string basis)
+    {
+        texts[0] = week.Report(Selection, true, WithPaths);
+        texts[1] = week.Report(Selection, false, WithPaths);
+        Array.Clear(unsent);
+        Basis = basis;
+        Stale = false;
+    }
+    internal void Invalidate() { Stale = true; Selection.Clear(); }
     internal void Reset()
     {
         Array.Fill(texts, "");
-        Array.Clear(sources);
-        Array.Clear(stale);
+        Array.Clear(unsent);
+        Basis = null;
+        Stale = false;
         Selection.Clear();
     }
 }
@@ -59,12 +73,12 @@ internal sealed class ReviewWindow : Companion
         scroll = ScrollList(List);
         Body.Children.Add(scroll);
         Bar(Bottom, Format, paths, ActionButton("整理周报", () => Generate(false), true),
-            ActionButton("复制当前稿", () => CopyText(Manuscript.Text)),
+            ActionButton("复制当前稿", () => { if (CopyText(Manuscript.Text)) Draft.MarkCopied(); }),
             ActionButton("清空草稿", () =>
             {
                 if (!Confirm("清空本周的 Markdown、纯文本草稿和已选行？")) return;
                 Draft.Reset();
-                Manuscript.Clear();
+                DisplayDraft();
                 Render();
             }));
         Manuscript.Height = 140;
@@ -74,17 +88,22 @@ internal sealed class ReviewWindow : Companion
         {
             if (loading || Format.SelectedIndex < 0) return;
             Draft.Format = Format.SelectedIndex;
-            loading = true;
-            Manuscript.Text = Draft.Text;
-            Manuscript.IsUndoEnabled = false;
-            Manuscript.IsUndoEnabled = true;
-            loading = false;
+            DisplayDraft();
             Changed();
         };
         paths.Click += (_, _) => { Draft.WithPaths = paths.IsChecked == true; Changed(); };
         Manuscript.TextChanged += (_, _) => { if (!loading) { Draft.Text = Manuscript.Text; Changed(); } };
         Closed += (_, _) => generation++;
         Load(owner.Date);
+    }
+
+    void DisplayDraft()
+    {
+        loading = true;
+        Manuscript.IsUndoEnabled = false;
+        Manuscript.Text = Draft.Text;
+        Manuscript.IsUndoEnabled = true;
+        loading = false;
     }
 
     internal override void Resume()
@@ -109,10 +128,7 @@ internal sealed class ReviewWindow : Companion
         loading = true;
         Format.SelectedIndex = Draft.Format;
         paths.IsChecked = Draft.WithPaths;
-        Manuscript.Text = Draft.Text;
-        Manuscript.IsUndoEnabled = false;
-        Manuscript.IsUndoEnabled = true;
-        loading = false;
+        DisplayDraft();
         Review = null;
         List.Children.Clear();
         count.Text = "";
@@ -166,24 +182,23 @@ internal sealed class ReviewWindow : Companion
         Changed();
     }
 
-    string Basis() => $"{Review!.Version}:{Draft.WithPaths}:{Draft.Format}:{string.Join(",", Draft.Selection.Order())}";
+    string Basis() => $"{Review!.Version}:{Draft.WithPaths}:{string.Join(",", Draft.Selection.Order())}";
     void Changed()
     {
         count.Text = $"已选 {Draft.Selection.Count} 项";
         if (Review == null) return;
         bool changed = Draft.Stale || Draft.Text.Length > 0 && Basis() != Draft.Basis;
-        Message(changed ? "来源、选项或格式有变化。当前草稿已保留，整理前请核对。" :
-            "只输出所选行，可移除父标题。草稿保留到退出程序。");
+        Message(changed ? "来源或选择有变化。两种格式的草稿已保留，整理前请核对。" :
+            "仅整理所选行，可去掉父标题。两种格式各自保留修改，退出后清空。");
     }
 
     internal void Generate(bool confirmed)
     {
         if (Review == null) return;
         if (Draft.Selection.Count == 0) { Message("请先选入周报内容。"); return; }
-        if (Manuscript.Text.Length > 0 && !confirmed && !Confirm("用当前选择重新生成？这将替换框内现有草稿。")) return;
-        Draft.Basis = Basis();
-        Draft.Stale = false;
-        Manuscript.Text = Review.Report(Draft.Selection, Draft.Format == 0, Draft.WithPaths);
+        if (Draft.HasContent && !confirmed && !Confirm("按新选择生成周报？将替换 Markdown 和纯文本两份草稿。")) return;
+        Draft.Build(Review, Basis());
+        DisplayDraft();
         Changed();
     }
 }

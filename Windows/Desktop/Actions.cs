@@ -55,6 +55,7 @@ public partial class JournalWindow
         var calendar = CalendarButton.ContextMenu = new ContextMenu();
         Item(calendar, "回顾选中日期所在周…", ShowWeek);
         Item(calendar, "搜索记录…", ShowSearch, "Ctrl+F");
+        Item(calendar, "从历史日续做…", () => ShowCarry(null));
         CopyDayButton.Click += (_, _) =>
         {
             if (composing != null || !CopyDayButton.IsEnabled) return;
@@ -171,7 +172,7 @@ public partial class JournalWindow
 
     bool ConfirmExit()
     {
-        if (!reports.Values.Any(d => d.HasContent) && quick?.HasDraft != true) return true;
+        if (!reports.Values.Any(d => d.HasUnsentEdits) && quick?.HasDraft != true) return true;
         return MessageBox.Show("快记或周报仍有临时草稿。退出会丢弃这些内容，确定退出吗？",
             "退出 Local Note", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
     }

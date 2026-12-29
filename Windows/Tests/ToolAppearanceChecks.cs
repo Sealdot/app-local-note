@@ -36,6 +36,12 @@ internal static partial class Checks
         var rows = Enumerable.Range(0, 70).Select(i => new Entry { Kind = Kind.Checkbox,
             Text = i == 0 ? "核对读书会名单" : i == 1 ? "核对读书会场地" : "后续安排 " + i }).ToArray();
         DayFile.Open(root,day).Save(Day.Empty(day) with { Items = rows });
+        Require(Journal.Previous(root, day.AddDays(14)).Day?.Date == day &&
+            Journal.Previous(root, day.AddDays(15)).Day == null, "automatic carry source is limited to 14 calendar days");
+        var group = new Outline(Day.Empty(day) with { Items = [
+            new Entry { Kind = Kind.Checkbox, Checked = true, Text = "读书会" },
+            new Entry { Kind = Kind.Checkbox, Depth = 1, ManualStrikethrough = true, Text = "仍未勾选" }] });
+        Require(!group.CanFold(0), "manual strike alone cannot hide an unchecked child");
         var view = new JournalWindow(root);
         view.OpenPanel();
         Pump();
@@ -77,8 +83,8 @@ internal static partial class Checks
         review.Generate(true);
         review.Manuscript.Text = "Markdown 手稿";
         review.Format.SelectedIndex = 1;
-        Require(review.Manuscript.Text == "" && report.HasContent, "hidden Markdown is still an unsaved draft");
-        review.Generate(true);
+        Require(review.Manuscript.Text == review.Review!.Report(report.Selection, false, true) &&
+            report.HasUnsentEdits, "plain text generated separately from Markdown edits");
         review.Manuscript.Text = "纯文本手稿";
         review.Format.SelectedIndex = 0;
         Require(review.Manuscript.Text == "Markdown 手稿", "Markdown edits survive toggling formats");
@@ -88,11 +94,20 @@ internal static partial class Checks
         WaitFor(review.Pending);
         review.Format.SelectedIndex = 1;
         Require(review.Manuscript.Text == "纯文本手稿", "plain text survives closing the window");
+        report.MarkCopied();
+        Require(report.HasUnsentEdits, "copy acknowledgement affects only the active format");
         report.Invalidate();
         Require(report.Selection.Count == 0 && report.Text == "纯文本手稿" && report.Stale, "review after restore");
         report.Reset();
         Require(!report.HasContent && report.Selection.Count == 0, "clear both formats and selections");
         review.Close();
+        view.ShowArchive();
+        var archive = (ArchiveWindow)view.tool!;
+        WaitFor(archive.PreviewRange(true));
+        Require(archive.PreviewRows.Children.Count >= 2 && archive.Plan == null && !view.busy,
+            "non-destructive range preview");
+        Capture(archive, "export-range");
+        archive.Close();
         view.PrepareExit();
         view.Close();
     }

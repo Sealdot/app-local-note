@@ -114,8 +114,9 @@ public static class Journal
     public static (Snapshot? Day, DateOnly[] Missing) Previous(string root, DateOnly target, Snapshot? draft = null)
     {
         List<DateOnly> gaps = [];
-        foreach (var date in Dates(root, draft, default).Where(d => d < target).Distinct().OrderDescending())
+        for (int offset = 1; offset <= Math.Min(14, target.DayNumber); ++offset)
         {
+            var date = target.AddDays(-offset);
             var day = Snapshot.Read(root, date, draft);
             if (day.Error != null) gaps.Add(date);
             else if (day.HasText) return (day, gaps.ToArray());

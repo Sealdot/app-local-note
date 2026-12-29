@@ -90,11 +90,11 @@ internal class Companion : Window
             Margin = new Thickness(2,3,8,2), Language = System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN") },title);
     protected bool Confirm(string text) => MessageBox.Show(this, text, Title,
         MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
-    protected void CopyText(string text)
+    protected bool CopyText(string text)
     {
-        if (text.Length == 0) return;
-        try { Clipboard.SetText(text); Message("已复制当前文本"); }
-        catch (ExternalException) { Message("剪贴板忙，请重试"); }
+        if (text.Length == 0) return false;
+        try { Clipboard.SetText(text); Message("已复制当前文本"); return true; }
+        catch (ExternalException) { Message("剪贴板忙，请重试"); return false; }
     }
     protected static ScrollViewer ScrollList(Panel list) => new()
     {

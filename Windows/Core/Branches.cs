@@ -15,7 +15,11 @@ public sealed partial class Outline
         if (parent.Kind != Kind.Checkbox || !parent.Checked || string.IsNullOrWhiteSpace(parent.Text)) return false;
         int end = End(Rows, row);
         for (int i = row + 1; i < end; i++)
-            if (!Rows[i].Struck || string.IsNullOrWhiteSpace(Rows[i].Text)) return false;
+        {
+            var child = Rows[i];
+            if (string.IsNullOrWhiteSpace(child.Text) ||
+                !(child.Kind == Kind.Checkbox ? child.Checked : child.ManualStrikethrough)) return false;
+        }
         return end > row + 1;
     }
 

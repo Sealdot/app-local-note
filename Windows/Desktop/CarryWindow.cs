@@ -30,7 +30,7 @@ internal sealed class CarryWindow : Companion
         date = Picker("来源日期", owner.Date);
         date.DisplayDateEnd = Day.Today.AddDays(-1).ToDateTime(TimeOnly.MinValue);
         Bar(Toolbar, Note("来源"), date, ActionButton("读取", () => Load(false,null)),
-            ActionButton("最近有记录日", () => Load(true,null)), includeNotes);
+            ActionButton("近 14 天最近记录", () => Load(true,null)), includeNotes);
         Toolbar.Children.Add(header);
         Body.Children.Add(ScrollList(Rows));
         Bottom.Children.Add(independent);
@@ -99,7 +99,7 @@ internal sealed class CarryWindow : Companion
             Source = data.Day;
             var gaps = data.Missing.Length == 0 ? "" : " · 无法读取 " + string.Join("、",data.Missing.Select(Day.Key));
             if (Source == null || Source.Date >= target)
-            { header.Text = "未找到历史记录，请选择今天以前的日期" + gaps; return; }
+            { header.Text = "没有找到记录，可手选更早的日期" + gaps; return; }
             loading = true;
             date.SelectedDate = Source.Date.ToDateTime(TimeOnly.MinValue);
             loading = false;
