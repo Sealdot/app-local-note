@@ -85,6 +85,7 @@ public enum DateKey {
 
     public static func isValid(_ value: String) -> Bool {
         guard value.count == 10 else { return false }
-        return date(from: value) != nil
+        guard let parsed = date(from: value) else { return false }
+        return make(from: parsed) == value
     }
 }

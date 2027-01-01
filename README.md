@@ -12,6 +12,12 @@
 
 Windows runs entirely offline. Use quick capture, search across days, draft weekly reports, carry selected tasks forward, organize long outlines, export Markdown and restore backups. Notion sync is available on macOS only. This Simplified Chinese preview is unsigned. Verify the checksum before launch. Windows may show a security warning. [Installation](Windows/INSTALL.md#english) · [Build](Windows/README.md) · [Test coverage](Windows/ACCEPTANCE.md#english-summary)
 
+### macOS · v0.4.0 candidate (build 5, source only)
+
+[Build this branch](docs/development.md#build-and-run) to try weekly review, cross-day search (⌘F), selective carry-forward, optional global quick capture, outline folding and reordering, Markdown range export and restorable backups. Quick capture starts without a shortcut. See the [usage guide](docs/v0.4.0/guide.zh-CN.md) and [offline backup examples](docs/v0.4.0/backup.zh-CN.md) in Chinese.
+
+The Mac release remains v0.3.0. VoiceOver announcements for search results and focus after closing the menu bar popover still need verification. Back up your data before testing. Saving changes in an older build can discard carry-forward links.
+
 ### macOS · v0.3.0
 
 Download the [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.3.0/LocalNote-macOS.zip). [Release notes and SHA-256 checksum](https://github.com/Sealdot/app-local-note/releases/tag/v0.3.0).

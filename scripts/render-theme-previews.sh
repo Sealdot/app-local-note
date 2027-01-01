@@ -12,6 +12,10 @@ xcrun swiftc \
   Sources/LocalNoteApp/AppModel.swift \
   Sources/LocalNoteApp/ApplicationMenu.swift \
   Sources/LocalNoteApp/ContentView.swift \
+  Sources/LocalNoteApp/Journal*.swift \
+  Sources/LocalNoteApp/QuickCapture.swift \
+  Sources/LocalNoteApp/DataArchiveView.swift \
+  Sources/LocalNoteApp/OutlineBranches+UI.swift \
   scripts/ThemePreview.swift \
   -framework AppKit \
   -framework SwiftUI \

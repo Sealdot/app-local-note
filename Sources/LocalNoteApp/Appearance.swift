@@ -1,6 +1,15 @@
 import AppKit
 import SwiftUI
 
+// Announce ephemeral state changes without taking focus away from a text field.
+func announceToVoiceOver(_ text: @autoclosure () -> String, window: NSWindow? = nil) {
+    guard NSWorkspace.shared.isVoiceOverEnabled, let target = window ?? NSApp?.keyWindow,
+          target.isVisible else { return }
+    NSAccessibility.post(element: target, notification: .announcementRequested, userInfo: [
+        .announcement: text(), .priority: NSAccessibilityPriorityLevel.high.rawValue
+    ])
+}
+
 enum AppearanceMode: String, CaseIterable, Identifiable {
     case system
     case light

@@ -17,6 +17,10 @@ public struct OutlineItem: Identifiable, Codable, Equatable {
     public var createdAt: Date
     public var updatedAt: Date
 
+    /// Only a deliberate local continuation carries provenance. Clipboard copies create new identities.
+    public var origin: CarryOrigin?
+    public var inferredIdentity: Bool?
+
     public var isStruck: Bool {
         checked || manualStrikethrough
     }
@@ -42,12 +46,15 @@ public struct OutlineItem: Identifiable, Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, depth, kind, text, checked, manualStrikethrough, createdAt, updatedAt
+        case id, depth, kind, text, checked, manualStrikethrough, createdAt, updatedAt, origin, inferredIdentity
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        let storedID = try container.decodeIfPresent(UUID.self, forKey: .id)
+        id = storedID ?? UUID()
+        inferredIdentity = storedID == nil ? true : try container.decodeIfPresent(Bool.self, forKey: .inferredIdentity)
+        origin = try container.decodeIfPresent(CarryOrigin.self, forKey: .origin)
         depth = max(0, try container.decodeIfPresent(Int.self, forKey: .depth) ?? 0)
         kind = try container.decodeIfPresent(OutlineItemKind.self, forKey: .kind) ?? .text
         text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
@@ -66,6 +73,8 @@ public struct DayDocument: Codable, Equatable {
 
     // Identifies a local day's file across edits. Older JSON has no file ID.
     public var fileID: UUID?
+    /// A Markdown round trip cannot preserve local row identities.
+    public var rebuiltIdentities: Bool?
 
     public init(dateKey: String, items: [OutlineItem] = [], updatedAt: Date = Date(), fileID: UUID? = nil) {
         self.fileID = fileID

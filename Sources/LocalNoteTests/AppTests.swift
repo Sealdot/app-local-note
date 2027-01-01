@@ -65,7 +65,7 @@ private final class FailingDayStore: DayStoring {
     func save(_ document: DayDocument) throws { throw IntentionalStoreError() }
 }
 
-private struct AppFixture {
+struct AppFixture {
     let root: URL
     let dayStore: FileDayStore
     let snapshotStore: SyncSnapshotStore
@@ -74,7 +74,7 @@ private struct AppFixture {
     let model: AppModel
 }
 
-private func appFixture(
+func appFixture(
     transport: HTTPTransporting = StubTransport(),
     pageID: String = "",
     token: String = "",
@@ -111,7 +111,7 @@ private func appFixture(
 }
 
 @discardableResult
-private func waitUntil(
+func waitUntil(
     timeout: TimeInterval = 2,
     condition: () -> Bool
 ) -> Bool {
@@ -150,7 +150,7 @@ private func sendKey(
     editor.interpretKeyEvents([event])
 }
 
-private func pasteboardSnapshot(_ pasteboard: NSPasteboard) -> [NSPasteboardItem] {
+func pasteboardSnapshot(_ pasteboard: NSPasteboard) -> [NSPasteboardItem] {
     (pasteboard.pasteboardItems ?? []).map { source in
         let copy = NSPasteboardItem()
         for type in source.types {
@@ -160,7 +160,7 @@ private func pasteboardSnapshot(_ pasteboard: NSPasteboard) -> [NSPasteboardItem
     }
 }
 
-private func restorePasteboard(_ items: [NSPasteboardItem], to pasteboard: NSPasteboard) {
+func restorePasteboard(_ items: [NSPasteboardItem], to pasteboard: NSPasteboard) {
     pasteboard.clearContents()
     if !items.isEmpty { pasteboard.writeObjects(items) }
 }

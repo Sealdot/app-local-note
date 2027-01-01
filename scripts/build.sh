@@ -11,7 +11,7 @@ compile() {
   optimization="$3"
 
   if [ -n "$target" ]; then
-    xcrun swiftc -target "$target" "$optimization" \
+    xcrun swiftc -target "$target" "$optimization" -whole-module-optimization \
       -module-name LocalNote \
       Sources/LocalNoteCore/*.swift \
       Sources/LocalNoteApp/*.swift \

@@ -85,6 +85,24 @@ final class OutlineCommandRouter: NSObject, NSMenuItemValidation {
     private let undoSelector = #selector(OutlineCommandRouter.undoLocalNote(_:))
     private let redoSelector = #selector(OutlineCommandRouter.redoLocalNote(_:))
     private weak var activeField: NSTextField?
+    weak var outlineModel: AppModel?
+    // A menu-bar application may have a field editor before AppKit has assigned
+    // keyWindow. Only the frontmost eligible window may supply that fallback.
+    private var commandWindow: NSWindow? {
+        NSApp.keyWindow ?? NSApp.orderedWindows.first(where: { $0.isVisible && $0.canBecomeKey })
+    }
+    private var nativeEditor: NSTextView? { commandWindow?.firstResponder as? NSTextView }
+
+    var outlineAnchor: UUID? {
+        guard let content = commandWindow?.contentView else { return nil }
+        return OutlineRowFrames.firstVisible(in: content)
+    }
+
+    var editingSelection: (UUID, NSRange)? {
+        guard let field = focusedOutlineField(), let raw = field.identifier?.rawValue,
+              let id = UUID(uuidString: raw), let editor = field.currentEditor() as? NSTextView else { return nil }
+        return (id, editor.selectedRange())
+    }
 
     func didBeginEditing(_ field: NSTextField) {
         activeField = field
@@ -104,19 +122,17 @@ final class OutlineCommandRouter: NSObject, NSMenuItemValidation {
             _ = NSApplication.shared.sendAction(copySelector, to: field, from: sender)
             return
         }
-        _ = NSApplication.shared.sendAction(#selector(NSText.copy(_:)), to: nil, from: sender)
+        _ = NSApplication.shared.sendAction(#selector(NSText.copy(_:)), to: nativeEditor, from: sender)
     }
 
     @objc func pasteLocalNote(_ sender: Any?) {
+        guard nativeEditor?.hasMarkedText() != true else { return }
         if let field = focusedOutlineField() {
             field.perform(pasteSelector, with: sender)
             return
         }
         let application = NSApplication.shared
-        let responder = application.orderedWindows
-            .first(where: { $0.isVisible && $0.firstResponder is NSTextView })?
-            .firstResponder
-            ?? application.keyWindow?.firstResponder
+        let responder = commandWindow?.firstResponder
         _ = application.sendAction(
             #selector(NSText.paste(_:)),
             to: responder,
@@ -125,47 +141,46 @@ final class OutlineCommandRouter: NSObject, NSMenuItemValidation {
     }
 
     @objc func undoLocalNote(_ sender: Any?) {
-        guard let field = focusedOutlineField() else { return }
-        _ = NSApplication.shared.sendAction(undoSelector, to: field, from: sender)
+        guard nativeEditor?.hasMarkedText() != true else { return }
+        if let field = focusedOutlineField() {
+            _ = NSApplication.shared.sendAction(undoSelector, to: field, from: sender)
+        } else if let editor = nativeEditor { editor.undoManager?.undo() }
+        else { _ = outlineModel?.undo() }
     }
 
     @objc func redoLocalNote(_ sender: Any?) {
-        guard let field = focusedOutlineField() else { return }
-        _ = NSApplication.shared.sendAction(redoSelector, to: field, from: sender)
+        guard nativeEditor?.hasMarkedText() != true else { return }
+        if let field = focusedOutlineField() {
+            _ = NSApplication.shared.sendAction(redoSelector, to: field, from: sender)
+        } else if let editor = nativeEditor { editor.undoManager?.redo() }
+        else { _ = outlineModel?.redo() }
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if nativeEditor?.hasMarkedText() == true,
+           [pasteSelector, undoSelector, redoSelector].contains(where: { $0 == menuItem.action }) { return false }
         switch menuItem.action {
-        case toggleStrikeSelector,
-             #selector(OutlineCommandRouter.undoLocalNote(_:)),
-             #selector(OutlineCommandRouter.redoLocalNote(_:)):
-            return focusedOutlineField() != nil
+        case toggleStrikeSelector: return focusedOutlineField() != nil
+        case undoSelector, redoSelector:
+            if focusedOutlineField() != nil { return true }
+            let undo = menuItem.action == undoSelector
+            if let editor = nativeEditor {
+                return (undo ? editor.undoManager?.canUndo : editor.undoManager?.canRedo) == true
+            }
+            return (undo ? outlineModel?.canUndo : outlineModel?.canRedo) == true
         default:
             return true
         }
     }
 
     private func focusedOutlineField() -> NSTextField? {
-        let application = NSApplication.shared
-        let windows = (application.orderedWindows
-            .filter(\.isVisible)
-            .map(Optional.some)).compactMap { $0 }
-        for window in windows {
-            guard let editor = window.firstResponder as? NSTextView,
-                  let contentView = window.contentView else { continue }
-            if let field = textFields(in: contentView).first(where: {
-                $0.currentEditor() === editor && $0.responds(to: toggleStrikeSelector)
-            }) {
-                return field
-            }
+        guard let window = commandWindow, let editor = window.firstResponder as? NSTextView,
+              !editor.hasMarkedText(), let content = window.contentView else { return nil }
+        if let field = activeField, field.window === window, field.currentEditor() === editor,
+           field.responds(to: toggleStrikeSelector) { return field }
+        return textFields(in: content).first {
+            $0.currentEditor() === editor && $0.responds(to: toggleStrikeSelector)
         }
-        if let activeField = activeField,
-           activeField.window?.isKeyWindow == true,
-           activeField.currentEditor() != nil,
-           activeField.responds(to: toggleStrikeSelector) {
-            return activeField
-        }
-        return nil
     }
 
     private func textFields(in view: NSView) -> [NSTextField] {

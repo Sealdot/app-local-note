@@ -12,6 +12,12 @@
 
 Windows 版完全离线，支持全局快记、跨日搜索、周回顾与周报、选择性续做、长清单整理、Markdown 导出和备份恢复。它没有 Notion 同步。此简体中文预览版未签名，Windows 可能显示安全提示，请先核对校验值。[安装与快捷键](Windows/INSTALL.md) · [构建](Windows/README.md) · [验收范围](Windows/ACCEPTANCE.md)
 
+### macOS · v0.4.0 候选版（构建 5，仅源码）
+
+[从本分支构建](docs/development.md#build-and-run)可试用周回顾、⌘F 跨日搜索、选择性续做、全局快记、整组移动和折叠、批量 Markdown 导出与备份恢复。快记默认不绑定快捷键。[使用指南](docs/v0.4.0/guide.zh-CN.md) · [离线备份示例](docs/v0.4.0/backup.zh-CN.md)
+
+Mac 正式版仍为 v0.3.0。搜索结果的旁白朗读、关闭菜单栏清单后直接快记的焦点归还仍待验证。试用前请先备份，回退到旧版后重新保存可能丢失续做关联。
+
 ### macOS · v0.3.0
 
 下载 [v0.3.0 macOS ZIP](https://github.com/Sealdot/app-local-note/releases/download/v0.3.0/LocalNote-macOS.zip)。[版本说明与 SHA-256 校验文件](https://github.com/Sealdot/app-local-note/releases/tag/v0.3.0)。

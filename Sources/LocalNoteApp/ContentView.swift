@@ -7,7 +7,7 @@ import LocalNoteCore
 #endif
 
 enum SettingsPane {
-    case overview, appearance, notion
+    case overview, appearance, notion, archive, quickCapture
 }
 
 struct DayExport {
@@ -43,9 +43,15 @@ struct ContentView: View {
     @State private var calendarSummaries: [String: DayActivitySummary]
     @State private var focusRequest: OutlineFocusRequest?
     @State private var activeItemID: UUID?
+    @State private var searchReturnFocus: OutlineFocusRequest?
     @State private var selectionAnchorID: UUID?
     @State private var selectionExtentID: UUID?
     @State private var textSelection: OutlineTextSelection?
+    @State private var outlineFolds = OutlineFolds()
+    @State private var locatedHighlight: UUID?
+    @State private var locationToken = UUID()
+    @State private var calendarLabels: [String: String] = [:]
+    @State private var calendarRequest = UUID()
 
     init(
         model: AppModel,
@@ -68,19 +74,44 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            themedDivider
-            if showingSettings {
-                settings
-            } else if showingCalendar {
-                calendarOverview
-            } else if model.isReadOnly {
-                protectedDay
+            if let error = model.archiveRecoveryError {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("恢复尚未完成").font(.headline)
+                    Text(error).fixedSize(horizontal: false, vertical: true)
+                    Text("已暂停编辑和同步，原始副本保留在数据目录。").font(.caption)
+                    HStack {
+                        Button("数据文件夹", action: revealDataDirectory)
+                        Button("重试恢复", action: model.retryArchiveRecovery)
+                    }
+                }.padding()
+            } else if let page = model.journalPage {
+                JournalWorkspace(model: model, session: model.journal, page: page, theme: resolvedTheme,
+                                 back: exitJournal)
+                if model.saveFailed { footer }
             } else {
-                outline
+                header.disabled(model.restoring)
+                themedDivider
+                if showingSettings {
+                    if settingsPane == .archive {
+                        DataArchiveView(model: model) { settingsPane = .overview }
+                    } else { settings }
+                } else if showingCalendar {
+                    calendarOverview
+                } else if model.isReadOnly {
+                    protectedDay
+                } else {
+                    if let page = model.returningTo {
+                        HStack {
+                            Button("‹ 返回" + page.rawValue, action: model.returnToJournal)
+                                .buttonStyle(PlainButtonStyle()).foregroundColor(resolvedTheme.accent)
+                            Spacer()
+                        }.padding(.horizontal, 14).frame(height: 28)
+                    }
+                    outline
+                }
+                themedDivider
+                footer
             }
-            themedDivider
-            footer
         }
         .frame(width: 440, height: 560)
         .foregroundColor(resolvedTheme.primaryText)
@@ -88,10 +119,33 @@ struct ContentView: View {
         .accentColor(resolvedTheme.accent)
         .preferredColorScheme(model.appearance.mode.preferredColorScheme)
         .onAppear {
+            updateCommandTarget()
             if showingCalendar { refreshCalendar() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
             model.updateToday()
+        }
+        .onChange(of: showingSettings) { _ in updateCommandTarget() }
+        .onChange(of: showingCalendar) { _ in updateCommandTarget() }
+        .onChange(of: model.journalPage) { _ in updateCommandTarget() }
+        .onReceive(NotificationCenter.default.publisher(for: .journalFind)) { _ in
+            if !showingSettings && model.journalPage == nil { enterJournal(.search) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .journalBack)) { _ in
+            if model.journalPage != nil { exitJournal() }
+            else if model.returningTo != nil { model.returnToJournal() }
+            else if showingCalendar { showingCalendar = false }
+            else if showingSettings && !model.archiveSession.isBusy {
+                if settingsPane == .overview { toggleSettings() }
+                else { model.discardSettingsDraft(); settingsPane = .overview }
+            }
+        }
+        .onChange(of: model.outlineSession) { _ in
+            resetOutlineSession()
+            if !model.archiveSession.isBusy && !model.restoring {
+                showingCalendar = false
+                showingSettings = false
+            }
         }
         .onChange(of: model.document) { _ in
             if showingCalendar { refreshCalendar() }
@@ -106,8 +160,54 @@ struct ContentView: View {
                 calendarMonthDateKey = model.dateKey
                 refreshCalendar()
             }
-            activeItemID = nil
-            clearSelections()
+            resetOutlineSession()
+        }
+    }
+
+    private func updateCommandTarget() {
+        model.secondaryPage = showingCalendar || showingSettings || model.journalPage != nil
+        OutlineCommandRouter.shared.outlineModel = model.secondaryPage ? nil : model
+    }
+
+    private func rememberOutlinePosition() {
+        guard !showingCalendar && !showingSettings && model.journalPage == nil else { return }
+        model.outlineScrollAnchor = OutlineCommandRouter.shared.outlineAnchor
+    }
+
+    private func enterJournal(_ page: JournalPage) {
+        guard !model.writingBlocked else { return }
+        rememberOutlinePosition()
+        let calendar = showingCalendar
+        searchReturnFocus = nil
+        if page == .search, !calendar, let (id, range) = OutlineCommandRouter.shared.editingSelection,
+           model.document.items.contains(where: { $0.id == id }) {
+            searchReturnFocus = OutlineFocusRequest(token: UUID(), itemID: id,
+                                                     caretOffset: range.location, selectionLength: range.length)
+        }
+        model.endEditingSession()
+        showingCalendar = false
+        showingSettings = false
+        model.openJournal(page, calendar: calendar)
+    }
+
+    private func exitJournal() {
+        let session = model.journal
+        if model.journalPage == .draft {
+            session.rebuild = false
+            session.pendingTitles = nil
+            session.message = ""
+            model.journalPage = .review
+            return
+        }
+        if model.journalPage == .review && session.selectedOnly { session.selectedOnly = false; return }
+        let backToCalendar = session.fromCalendar
+        let previous = model.journalPage == .search && model.dateKey == session.startDay ? searchReturnFocus : nil
+        model.closeJournal()
+        showingCalendar = backToCalendar
+        searchReturnFocus = nil
+        if showingCalendar { refreshCalendar() }
+        else if let focus = previous, model.document.items.contains(where: { $0.id == focus.itemID }) {
+            requestFocus(itemID: focus.itemID, caretOffset: focus.caretOffset, selectionLength: focus.selectionLength)
         }
     }
 
@@ -157,7 +257,7 @@ struct ContentView: View {
                 Image(systemName: showingCalendar && !showingSettings ? "calendar.circle.fill" : "calendar")
             }
             .buttonStyle(PlainButtonStyle())
-            .help(showingCalendar && !showingSettings ? "返回清单" : "日历概览")
+            .help(showingCalendar && !showingSettings ? "返回清单" : "日历、回顾与搜索")
             .accessibility(label: Text(showingCalendar ? "返回清单" : "日历概览"))
             Button(action: toggleSettings) {
                 Image(systemName: showingSettings ? "xmark" : "gearshape")
@@ -178,6 +278,7 @@ struct ContentView: View {
                     Image(systemName: "chevron.left")
                 }
                 .buttonStyle(PlainButtonStyle())
+                .accessibility(label: Text("上个月"))
                 Spacer()
                 Text(calendarMonthTitle)
                     .font(.headline)
@@ -186,10 +287,10 @@ struct ContentView: View {
                     Image(systemName: "chevron.right")
                 }
                 .buttonStyle(PlainButtonStyle())
+                .accessibility(label: Text("下个月"))
             }
             .padding(.horizontal, 18)
-            .padding(.top, 18)
-            .padding(.bottom, 14)
+            .padding(.vertical, 10)
 
             HStack(spacing: 6) {
                 ForEach(Array(["一", "二", "三", "四", "五", "六", "日"].enumerated()), id: \.offset) { entry in
@@ -213,7 +314,7 @@ struct ContentView: View {
             .padding(.horizontal, 14)
             .padding(.top, 8)
 
-            Spacer(minLength: 12)
+            Spacer(minLength: 7)
 
             HStack(spacing: 6) {
                 Text("少")
@@ -228,12 +329,25 @@ struct ContentView: View {
                 }
                 Text("多")
                 Spacer()
-                Text("颜色越深，完成越多")
+                Text("• 只有记录　颜色越深，完成越多")
             }
             .font(.caption2)
             .foregroundColor(resolvedTheme.secondaryText)
             .padding(.horizontal, 16)
-            .padding(.bottom, 16)
+            .padding(.bottom, 9)
+            themedDivider
+            HStack {
+                let dates = DateKey.week(of: model.dateKey)
+                Button(dates.contains(model.todayKey) ? "回顾本周" : "回顾该周") { enterJournal(.review) }
+                    .help(DateKey.weekTitle(dates))
+                Spacer()
+                Button("接着做") { enterJournal(.carry) }
+                Spacer()
+                Button("搜索 ⌘F") { enterJournal(.search) }
+            }
+            .buttonStyle(PlainButtonStyle())
+            .foregroundColor(resolvedTheme.accent)
+            .padding(.horizontal, 18).frame(height: 38)
         }
     }
 
@@ -262,7 +376,14 @@ struct ContentView: View {
                     )
                     .opacity(day.isInDisplayedMonth ? 1 : 0.45)
             }
-            .frame(maxWidth: .infinity, minHeight: 42)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .overlay(Group {
+                if calendarLabels[day.dateKey] == "只有记录" {
+                    Circle().fill(resolvedTheme.secondaryText).frame(width: 4, height: 4).padding(.bottom, 4)
+                } else if calendarLabels[day.dateKey] == "未能读取" {
+                    Text("!").font(.caption).foregroundColor(.orange).padding(.bottom, 1)
+                }
+            }, alignment: .bottom)
         }
         .buttonStyle(PlainButtonStyle())
         .help(activityHelp(for: day, summary: summary))
@@ -288,7 +409,8 @@ struct ContentView: View {
     }
 
     private func activityHelp(for day: CalendarDay, summary: DayActivitySummary?) -> String {
-        guard let summary = summary, summary.hasTodos else { return "\(day.dateKey)：无待办" }
+        if let label = calendarLabels[day.dateKey], !label.isEmpty { return day.dateKey + " · " + label }
+        guard let summary = summary, summary.hasTodos else { return day.dateKey }
         return "\(day.dateKey)：完成 \(summary.completedTodos)/\(summary.totalTodos)"
     }
 
@@ -298,15 +420,21 @@ struct ContentView: View {
     }
 
     private func toggleSettings() {
+        rememberOutlinePosition()
         settingsPane = .overview
         exportMessage = nil
         folderError = false
         if showingSettings { model.discardSettingsDraft() }
+        model.returningTo = nil
+        model.locatedID = nil
         showingCalendar = false
         showingSettings.toggle()
     }
 
     private func toggleCalendar() {
+        rememberOutlinePosition()
+        model.returningTo = nil
+        model.locatedID = nil
         if showingSettings {
             model.discardSettingsDraft()
             showingSettings = false
@@ -335,7 +463,24 @@ struct ContentView: View {
 
     private func refreshCalendar() {
         let keys = DateKey.monthGrid(containing: calendarMonthDateKey).map(\.dateKey)
-        calendarSummaries = model.activitySummaries(for: keys)
+        let request = UUID()
+        calendarRequest = request
+        let reader = JournalReader(model)
+        DispatchQueue.global(qos: .userInitiated).async {
+            var summaries: [String: DayActivitySummary] = [:]
+            var labels: [String: String] = [:]
+            for key in keys {
+                let state = reader.read(key)
+                labels[key] = state.label
+                if let day = state.document { summaries[key] = DayActivitySummary(document: day) }
+            }
+            let result = (summaries, labels)
+            DispatchQueue.main.async {
+                guard calendarRequest == request else { return }
+                calendarSummaries = result.0
+                calendarLabels = result.1
+            }
+        }
     }
 
     private func revealDataDirectory() {
@@ -367,8 +512,22 @@ struct ContentView: View {
         .padding(.horizontal, 20)
     }
 
+    private func resetOutlineSession() {
+        outlineFolds = OutlineFolds()
+        activeItemID = nil
+        focusRequest = nil
+        locatedHighlight = nil
+        locationToken = UUID()
+        clearSelections()
+    }
+
     private var outline: some View {
-        VStack(spacing: 0) {
+        var folds = outlineFolds
+        folds.reconcile(with: model.document.items)
+        // Scrolling to the first row removes its 10pt inset. Keep the top
+        // padding intact unless the user previously scrolled down.
+        let entryAnchor = model.outlineScrollAnchor
+        return VStack(spacing: 0) {
             if model.document.items.isEmpty {
                 VStack(spacing: 12) {
                     Spacer()
@@ -402,14 +561,19 @@ struct ContentView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 4) {
-                            ForEach(model.document.items) { item in
-                                outlineRow(item)
+                            ForEach(folds.visibleItems(in: model.document.items)) { item in
+                                outlineRow(item, hiddenCount: folds.hiddenCount(for: item.id))
                                     .id(item.id)
                             }
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                     }
+                    .onAppear {
+                        outlineFolds.reconcile(with: model.document.items)
+                        restoreOutlinePosition(proxy, anchor: entryAnchor)
+                    }
+                    .onChange(of: model.locatedID) { _ in restoreOutlinePosition(proxy, anchor: entryAnchor) }
                     .onChange(of: focusRequest) { request in
                         guard let request = request else { return }
                         proxy.scrollTo(request.itemID)
@@ -417,9 +581,40 @@ struct ContentView: View {
                 }
             }
         }
+        .onChange(of: model.document.items) { items in outlineFolds.reconcile(with: items) }
     }
 
-    private func outlineRow(_ item: OutlineItem) -> some View {
+    private func restoreOutlinePosition(_ proxy: ScrollViewProxy, anchor: UUID?) {
+        let located = model.locatedID
+        guard let id = located ?? anchor,
+              located != nil || id != model.document.items.first?.id,
+              model.document.items.contains(where: { $0.id == id }) else { return }
+        let date = model.dateKey
+        let session = model.outlineSession
+        if located != nil {
+            clearSelections()
+            outlineFolds.reveal(from: id, through: id, in: model.document.items)
+        }
+        // Wait for newly expanded rows to join the lazy stack before scrolling.
+        DispatchQueue.main.async {
+            guard model.dateKey == date, model.outlineSession == session, model.locatedID == located else { return }
+            proxy.scrollTo(id, anchor: located == nil ? .top : .center)
+            guard located != nil else { return }
+            let token = UUID()
+            locationToken = token
+            locatedHighlight = id
+            if model.returningTo == .search, let row = model.document.items.first(where: { $0.id == id }),
+               model.journalPage == nil, !showingCalendar, !showingSettings {
+                requestFocus(itemID: id, caretOffset: row.text.utf16.count)
+                announceToVoiceOver("已定位，" + row.text)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                if locationToken == token { locatedHighlight = nil }
+            }
+        }
+    }
+
+    private func outlineRow(_ item: OutlineItem, hiddenCount: Int) -> some View {
         let isSelected = selectedItemIDs.contains(item.id)
         let selectedTextRange = textSelection?.range(for: item, in: model.document.items)
         return HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -427,6 +622,7 @@ struct ContentView: View {
             if item.kind == .checkbox {
                 Button(action: {
                     clearSelections()
+                    if item.checked { outlineFolds.expand(item.id) }
                     model.toggleCompletion(id: item.id)
                 }) {
                     Image(systemName: item.checked ? "checkmark.square.fill" : "square")
@@ -464,6 +660,9 @@ struct ContentView: View {
                     onMoveVertical: { direction, caretOffset in
                         moveFocus(from: item.id, direction: direction, caretOffset: caretOffset)
                     },
+                    onMoveBranch: { direction in moveBranch(item, direction: direction) },
+                    rowCommands: { rowCommands(for: item) },
+                    onDisclose: { discloseBeforeEditing(item.id) },
                     onExtendSelection: { direction in
                         extendSelection(from: item.id, direction: direction)
                     },
@@ -473,8 +672,8 @@ struct ContentView: View {
                     onRedo: { caretOffset in
                         performHistory(.redo, from: item.id, caretOffset: caretOffset)
                     },
-                    onIndent: { model.indent(id: item.id) },
-                    onOutdent: { model.outdent(id: item.id) },
+                    onIndent: { changeLevel(item.id, indenting: true) },
+                    onOutdent: { changeLevel(item.id, indenting: false) },
                     onToggleStrike: { toggleStrike(for: item.id) },
                     crossRowSelection: selectedTextRange,
                     onSelectRow: { extending in
@@ -499,32 +698,109 @@ struct ContentView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
             }
+            if hiddenCount > 0 {
+                Button("▸ 已收起 \(hiddenCount) 行") { outlineFolds.expand(item.id) }
+                    .font(.caption)
+                    .foregroundColor(resolvedTheme.secondaryText)
+                    .buttonStyle(PlainButtonStyle())
+                    .fixedSize()
+                    .help("展开这 \(hiddenCount) 行")
+                    .accessibility(label: Text("展开已收起的 \(hiddenCount) 行"))
+            }
         }
         .padding(.vertical, 4)
         .padding(.horizontal, 4)
         .background(
             RoundedRectangle(cornerRadius: 6)
-                .fill(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+                .fill(locatedHighlight == item.id ? resolvedTheme.accent.opacity(0.24)
+                      : isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
         )
         .contentShape(Rectangle())
-        .help("Tab 缩进 · Shift-Tab 减少层级 · 右键查看更多操作")
-        .contextMenu {
-            if textSelection != nil || selectedItemIDs.count > 1 {
-                Button("复制所选内容") { _ = copySelection() }
-                Divider()
-            }
-            Button("增加层级") { model.indent(id: item.id) }
-            Button("减少层级") { model.outdent(id: item.id) }
-            Button(strikeActionTitle(for: item.id)) { toggleStrike(for: item.id) }
-            Menu("行类型") {
-                Button("复选框") { model.changeKind(id: item.id, kind: .checkbox) }
-                Button("编号") { model.changeKind(id: item.id, kind: .numbered) }
-                Button("项目符号") { model.changeKind(id: item.id, kind: .bullet) }
-                Button("正文") { model.changeKind(id: item.id, kind: .text) }
-            }
-            Divider()
-            Button("删除") { model.delete(id: item.id) }
+        .help("Tab 缩进 · Shift-Tab 减少层级 · 右键或 ⇧F10 查看行菜单")
+        .contextMenu { OutlineRowAction.buttons(rowCommands(for: item)) }
+    }
+
+    private var hasCrossRowSelection: Bool { textSelection != nil || !selectedItemIDs.isEmpty }
+
+    private func rowCommands(for item: OutlineItem) -> [OutlineRowAction] {
+        let id = item.id
+        let items = model.document.items
+        let input = OutlineBranchInput.current(in: items)
+        let canMove = input.allowsMoving(crossRow: hasCrossRowSelection)
+        var commands: [OutlineRowAction] = []
+        if hasCrossRowSelection {
+            commands.append(OutlineRowAction("复制所选内容") { _ = copySelection() })
+            commands.append(.divider)
         }
+        if outlineFolds.hiddenCount(for: id) > 0 {
+            commands.append(OutlineRowAction("展开") { outlineFolds.expand(id) })
+        } else if OutlineBranches.canFold(in: items, id: id) {
+            commands.append(OutlineRowAction("折叠已完成分支", enabled: !input.isComposing) {
+                guard !OutlineBranchInput.current(in: model.document.items).isComposing,
+                      outlineFolds.fold(id: id, in: model.document.items) else { return }
+                clearSelections()
+                // Never leave an invisible field editor as first responder.
+                if let active = activeItemID, !outlineFolds.visibleItems(in: model.document.items).contains(where: { $0.id == active }) {
+                    requestFocus(itemID: id, caretOffset: item.text.utf16.count)
+                }
+            })
+        }
+        if model.dateKey < model.todayKey, item.kind == .checkbox, !item.isStruck,
+           !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            commands.append(OutlineRowAction("续做到今天…", enabled: !input.isComposing) {
+                rememberOutlinePosition()
+                model.openCarry(from: id)
+            })
+        }
+        if let source = item.origin?.source {
+            commands.append(OutlineRowAction("查看来源 · \(source.dateKey)", enabled: !input.isComposing) {
+                rememberOutlinePosition()
+                model.openSource(of: id)
+            })
+        }
+        commands.append(OutlineRowAction("增加层级", enabled: !input.isComposing) { changeLevel(id, indenting: true) })
+        commands.append(OutlineRowAction("减少层级", enabled: !input.isComposing) { changeLevel(id, indenting: false) })
+        for direction in [-1, 1] {
+            let title = direction < 0 ? "整组上移    ⌃⌘↑" : "整组下移    ⌃⌘↓"
+            let enabled = canMove && OutlineBranches.canMove(in: items, id: id, direction: direction)
+            commands.append(OutlineRowAction(title, enabled: enabled) { moveBranch(item, direction: direction) })
+        }
+        commands.append(OutlineRowAction(strikeActionTitle(for: id)) { toggleStrike(for: id) })
+        let kinds: [(String, OutlineItemKind)] = [("复选框", .checkbox), ("编号", .numbered), ("项目符号", .bullet), ("正文", .text)]
+        commands.append(OutlineRowAction("行类型", enabled: !input.isComposing, children: kinds.map { title, kind in
+            OutlineRowAction(title) {
+                if !discloseBeforeEditing(id) { model.changeKind(id: id, kind: kind) }
+            }
+        }))
+        commands.append(.divider)
+        commands.append(OutlineRowAction("删除", enabled: !input.isComposing) { deleteAndFocus(id) })
+        return commands
+    }
+
+    private func moveBranch(_ item: OutlineItem, direction: Int) {
+        let input = OutlineBranchInput.current(in: model.document.items)
+        guard input.allowsMoving(crossRow: hasCrossRowSelection),
+              model.moveBranch(id: item.id, direction: direction) else { return }
+        let range = input.itemID == item.id ? input.range : NSRange(location: item.text.utf16.count, length: 0)
+        requestFocus(itemID: item.id, caretOffset: range.location, selectionLength: range.length)
+    }
+
+    private func changeLevel(_ id: UUID, indenting: Bool) {
+        guard !outlineFolds.discloseBeforeChanging(ids: [id], in: model.document.items, indenting: indenting) else { return }
+        if indenting { model.indent(id: id) } else { model.outdent(id: id) }
+    }
+
+    private func discloseBeforeEditing(_ id: UUID) -> Bool {
+        var ids = selectedItemIDs
+        ids.insert(id)
+        if let selection = textSelection {
+            let items = model.document.items
+            if let a = items.firstIndex(where: { $0.id == selection.anchor.itemID }),
+               let b = items.firstIndex(where: { $0.id == selection.extent.itemID }) {
+                ids.formUnion(items[min(a, b)...max(a, b)].map(\.id))
+            }
+        }
+        return outlineFolds.discloseBeforeChanging(ids: ids, in: model.document.items)
     }
 
     private func addAndFocusItem() {
@@ -540,6 +816,13 @@ struct ContentView: View {
     }
 
     private func commitAndFocus(itemID: UUID, replacingUTF16Range selection: NSRange) {
+        if outlineFolds.hiddenCount(for: itemID) > 0 {
+            addPeerAndFocus(after: itemID)
+            return
+        }
+        if let item = model.document.items.first(where: { $0.id == itemID }),
+           (selection.location < item.text.utf16.count || selection.length > 0),
+           discloseBeforeEditing(itemID) { return }
         clearSelections()
         guard let insertedID = model.commitItem(
             id: itemID,
@@ -550,10 +833,11 @@ struct ContentView: View {
 
     private func moveFocus(from id: UUID, direction: Int, caretOffset: Int) {
         clearSelections()
-        guard let index = model.document.items.firstIndex(where: { $0.id == id }) else { return }
+        let visible = outlineFolds.visibleItems(in: model.document.items)
+        guard let index = visible.firstIndex(where: { $0.id == id }) else { return }
         let targetIndex = index + direction
-        guard model.document.items.indices.contains(targetIndex) else { return }
-        requestFocus(itemID: model.document.items[targetIndex].id, caretOffset: caretOffset)
+        guard visible.indices.contains(targetIndex) else { return }
+        requestFocus(itemID: visible[targetIndex].id, caretOffset: caretOffset)
     }
 
     private var selectedItemIDs: Set<UUID> {
@@ -574,7 +858,9 @@ struct ContentView: View {
             clearRowSelection()
             return
         }
-        selectionAnchorID = selectionAnchorID ?? activeItemID ?? id
+        let anchor = selectionAnchorID ?? activeItemID ?? id
+        outlineFolds.reveal(from: anchor, through: id, in: model.document.items)
+        selectionAnchorID = anchor
         selectionExtentID = id
     }
 
@@ -583,7 +869,9 @@ struct ContentView: View {
         let targetIndex = index + direction
         guard model.document.items.indices.contains(targetIndex) else { return }
         let target = model.document.items[targetIndex]
-        selectionAnchorID = selectionAnchorID ?? id
+        let anchor = selectionAnchorID ?? id
+        outlineFolds.reveal(from: anchor, through: target.id, in: model.document.items)
+        selectionAnchorID = anchor
         selectionExtentID = target.id
         requestFocus(itemID: target.id, caretOffset: direction < 0 ? target.text.utf16.count : 0)
     }
@@ -621,6 +909,7 @@ struct ContentView: View {
             return
         }
         clearRowSelection()
+        outlineFolds.reveal(from: anchor.itemID, through: extent.itemID, in: model.document.items)
         textSelection = OutlineTextSelection(anchor: anchor, extent: extent)
     }
 
@@ -689,6 +978,7 @@ struct ContentView: View {
     }
 
     private func paste(items: [OutlineItem], replacing itemID: UUID, selection: NSRange) -> Bool {
+        if discloseBeforeEditing(itemID) { return true }
         clearSelections()
         guard let result = model.paste(
             items: items,
@@ -707,6 +997,10 @@ struct ContentView: View {
         let previousItems = model.document.items
         let previousIndex = previousItems.firstIndex(where: { $0.id == itemID })
         let changed = direction == .undo ? model.undo() : model.redo()
+        if changed {
+            clearSelections()
+            outlineFolds.reconcile(with: model.document.items)
+        }
         guard changed, !model.document.items.isEmpty else {
             if model.document.items.isEmpty { focusRequest = nil }
             return nil
@@ -730,9 +1024,10 @@ struct ContentView: View {
     }
 
     private func deleteAndFocus(_ id: UUID) {
+        guard !discloseBeforeEditing(id) else { return }
         clearSelections()
-        guard let index = model.document.items.firstIndex(where: { $0.id == id }) else { return }
-        let items = model.document.items
+        let items = outlineFolds.visibleItems(in: model.document.items)
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
         let previous = index > 0 ? items[index - 1] : nil
         let rootDepth = items[index].depth
         var nextIndex = index + 1
@@ -748,11 +1043,13 @@ struct ContentView: View {
         }
     }
 
-    private func requestFocus(itemID: UUID, caretOffset: Int) {
+    private func requestFocus(itemID: UUID, caretOffset: Int, selectionLength: Int = 0) {
+        outlineFolds.reveal(from: itemID, through: itemID, in: model.document.items)
         focusRequest = OutlineFocusRequest(
             token: UUID(),
             itemID: itemID,
-            caretOffset: max(0, caretOffset)
+            caretOffset: max(0, caretOffset),
+            selectionLength: selectionLength
         )
     }
 
@@ -799,7 +1096,7 @@ struct ContentView: View {
     private var settingsOverview: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("本地数据").font(.headline)
-            Text("记录按日保存为未加密的 JSON 文件。备份前请先退出应用。")
+            Text("记录按日保存在本机。日文件和备份未加密。")
                 .font(.caption)
                 .foregroundColor(resolvedTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -811,6 +1108,8 @@ struct ContentView: View {
                 themedDivider
                 settingsLink("导出当天为 .md 文件…", icon: "square.and.arrow.up", action: exportMarkdown)
                     .disabled(!model.canExportDay)
+                themedDivider
+                settingsLink("批量导出与备份", icon: "archivebox", detail: "导出与恢复") { settingsPane = .archive }
             }
             .background(resolvedTheme.surface)
             .cornerRadius(9)
@@ -833,6 +1132,10 @@ struct ContentView: View {
                              detail: model.syncEnabled ? "已启用" : (model.syncPaused ? "已暂停" : "未启用")) {
                     settingsPane = .notion
                 }
+                themedDivider
+                settingsLink("快记快捷键", icon: "keyboard", detail: model.quickCapture.shortcutLabel) {
+                    settingsPane = .quickCapture
+                }
             }
             .background(resolvedTheme.surface)
             .cornerRadius(9)
@@ -853,7 +1156,9 @@ struct ContentView: View {
                     }
                     .buttonStyle(PlainButtonStyle())
                     .foregroundColor(resolvedTheme.accent)
-                    if settingsPane == .appearance {
+                    if settingsPane == .quickCapture {
+                        QuickCaptureSettings(controller: model.quickCapture)
+                    } else if settingsPane == .appearance {
                         appearanceSettingsSection
                     } else {
                         notionSettingsSection
@@ -1056,10 +1361,19 @@ struct ContentView: View {
             Circle()
                 .fill(statusColor)
                 .frame(width: 7, height: 7)
-            Text(model.statusLabel)
+            if let notice = model.continuationNotice, !model.saveFailed && model.syncState != .conflict {
+                Text(notice).font(.caption).lineLimit(1)
+                if notice.hasPrefix("已添加") {
+                    Button("撤销") { _ = model.undo() }.buttonStyle(PlainButtonStyle()).foregroundColor(resolvedTheme.accent)
+                } else {
+                    Button("知道了") { model.continuationNotice = nil }.buttonStyle(PlainButtonStyle())
+                }
+            } else {
+                Text(model.statusLabel)
                 .font(.caption)
                 .lineLimit(1)
                 .foregroundColor(resolvedTheme.secondaryText)
+            }
             Spacer()
             if model.saveFailed {
                 Button("重试保存", action: model.retryLocalAccess)
@@ -1079,6 +1393,7 @@ struct ContentView: View {
                         }
                         .buttonStyle(PlainButtonStyle())
                         .help("添加事项")
+                        .accessibility(label: Text("添加事项"))
                     }
                     if model.syncEnabled {
                         Button(action: { model.syncNow() }) {
@@ -1087,6 +1402,7 @@ struct ContentView: View {
                         .buttonStyle(PlainButtonStyle())
                         .disabled(model.syncState == .syncing)
                         .help("立即同步")
+                        .accessibility(label: Text("立即同步"))
                     }
                 }
             }
@@ -1206,6 +1522,7 @@ private struct OutlineFocusRequest: Equatable {
     let token: UUID
     let itemID: UUID
     let caretOffset: Int
+    let selectionLength: Int
 }
 
 struct OutlineTextPosition: Equatable {
@@ -1325,6 +1642,9 @@ private struct OutlineEditorField: NSViewRepresentable {
     let onExitStructuredItem: () -> Void
     let onApplyTypingShortcut: (OutlineItemKind) -> Void
     let onMoveVertical: (_ direction: Int, _ caretOffset: Int) -> Void
+    let onMoveBranch: (Int) -> Void
+    let rowCommands: () -> [OutlineRowAction]
+    let onDisclose: () -> Bool
     let onExtendSelection: (_ direction: Int) -> Void
     let onUndo: (_ caretOffset: Int) -> OutlineHistoryFocus?
     let onRedo: (_ caretOffset: Int) -> OutlineHistoryFocus?
@@ -1362,6 +1682,13 @@ private struct OutlineEditorField: NSViewRepresentable {
         field.allowsEditingTextAttributes = true
         field.delegate = context.coordinator
         field.onToggleStrike = onToggleStrike
+        field.onMoveBranch = onMoveBranch
+        field.rowCommands = rowCommands
+        field.onDisclose = onDisclose
+        field.onCutSelection = { [weak field, weak coordinator = context.coordinator] editor in
+            guard let field = field, let coordinator = coordinator else { return false }
+            return coordinator.cutSelection(in: field, editor: editor)
+        }
         field.onUndo = onUndo
         field.onRedo = onRedo
         field.onBeginEditing = onBeginEditing
@@ -1379,6 +1706,9 @@ private struct OutlineEditorField: NSViewRepresentable {
         context.coordinator.parent = self
         field.identifier = NSUserInterfaceItemIdentifier(itemID.uuidString)
         (field as? OutlineTextField)?.onToggleStrike = onToggleStrike
+        (field as? OutlineTextField)?.onMoveBranch = onMoveBranch
+        (field as? OutlineTextField)?.rowCommands = rowCommands
+        (field as? OutlineTextField)?.onDisclose = onDisclose
         (field as? OutlineTextField)?.onUndo = onUndo
         (field as? OutlineTextField)?.onRedo = onRedo
         (field as? OutlineTextField)?.onBeginEditing = onBeginEditing
@@ -1434,20 +1764,22 @@ private struct OutlineEditorField: NSViewRepresentable {
             textView: NSTextView,
             doCommandBy commandSelector: Selector
         ) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
             switch commandSelector {
-            case #selector(NSResponder.moveUp(_:)) where !textView.hasMarkedText():
+            case #selector(NSResponder.moveUp(_:)):
                 parent.onMoveVertical(-1, textView.selectedRange().location)
                 return true
-            case #selector(NSResponder.moveDown(_:)) where !textView.hasMarkedText():
+            case #selector(NSResponder.moveDown(_:)):
                 parent.onMoveVertical(1, textView.selectedRange().location)
                 return true
-            case #selector(NSResponder.moveUpAndModifySelection(_:)) where !textView.hasMarkedText():
+            case #selector(NSResponder.moveUpAndModifySelection(_:)):
                 parent.onExtendSelection(-1)
                 return true
-            case #selector(NSResponder.moveDownAndModifySelection(_:)) where !textView.hasMarkedText():
+            case #selector(NSResponder.moveDownAndModifySelection(_:)):
                 parent.onExtendSelection(1)
                 return true
-            case #selector(NSResponder.deleteBackward(_:)) where !textView.hasMarkedText():
+            case #selector(NSResponder.deleteBackward(_:)):
+                if parent.onDisclose() { return true }
                 if deleteSelection(in: control, editor: textView) { return true }
                 if textView.string.isEmpty {
                     if parent.kind == .numbered || parent.kind == .bullet {
@@ -1458,7 +1790,8 @@ private struct OutlineEditorField: NSViewRepresentable {
                     return true
                 }
                 return false
-            case #selector(NSResponder.deleteForward(_:)) where !textView.hasMarkedText():
+            case #selector(NSResponder.deleteForward(_:)):
+                if parent.onDisclose() { return true }
                 return deleteSelection(in: control, editor: textView)
             case #selector(NSResponder.insertNewline(_:)):
                 let selection = textView.selectedRange()
@@ -1473,6 +1806,13 @@ private struct OutlineEditorField: NSViewRepresentable {
             default:
                 return false
             }
+        }
+
+        func cutSelection(in control: NSControl, editor: NSTextView) -> Bool {
+            if parent.onDisclose() { return true }
+            guard parent.onCopySelection(nil) else { return false }
+            _ = deleteSelection(in: control, editor: editor)
+            return true
         }
 
         private func deleteSelection(in control: NSControl, editor: NSTextView) -> Bool {
@@ -1492,6 +1832,11 @@ private struct OutlineEditorField: NSViewRepresentable {
 
 private final class OutlineTextField: NSTextField {
     var onToggleStrike: (() -> Void)?
+    var onMoveBranch: ((Int) -> Void)?
+    var rowCommands: (() -> [OutlineRowAction])?
+    var onDisclose: (() -> Bool)?
+    var onCutSelection: ((NSTextView) -> Bool)?
+    private var branchMonitor: Any?
     var onUndo: ((Int) -> OutlineHistoryFocus?)?
     var onRedo: ((Int) -> OutlineHistoryFocus?)?
     var onBeginEditing: (() -> Void)?
@@ -1509,6 +1854,80 @@ private final class OutlineTextField: NSTextField {
     private var crossRowPanRecognizer: NSPanGestureRecognizer?
     private weak var recognizedFieldEditor: NSTextView?
     private var recognizedSelectionAnchor: OutlineTextPosition?
+
+    deinit {
+        if let monitor = branchMonitor { NSEvent.removeMonitor(monitor) }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil { stopBranchMonitor() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    private func stopBranchMonitor() {
+        if let monitor = branchMonitor { NSEvent.removeMonitor(monitor) }
+        branchMonitor = nil
+    }
+
+    // NSTextView is the first responder while editing. Limit interception to
+    // this field's key window and allow the input method to finish first.
+    private func startBranchMonitor() {
+        guard branchMonitor == nil else { return }
+        branchMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self, !self.isHiddenOrHasHiddenAncestor,
+                  let window = self.window, window.isKeyWindow,
+                  event.window === window, let editor = self.currentEditor() as? NSTextView,
+                  window.firstResponder === editor, !editor.hasMarkedText(),
+                  let command = OutlineBranchShortcut.match(
+                    keyCode: event.keyCode, modifiers: event.modifierFlags,
+                    characters: event.charactersIgnoringModifiers
+                  ) else { return event }
+            switch command {
+            case .move(let direction):
+                self.onMoveBranch?(direction)
+            case .showMenu:
+                self.branchMenu()?.popUp(positioning: nil, at: NSPoint(x: 0, y: self.bounds.maxY), in: self)
+            case .cut:
+                guard self.onCutSelection?(editor) == true else { return event }
+            }
+            return nil
+        }
+    }
+
+    private func branchMenu() -> NSMenu? {
+        guard let commands = rowCommands?() else { return nil }
+        return OutlineRowAction.menu(commands)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        branchMenu() ?? super.menu(for: event)
+    }
+
+    // During field editing the shared NSTextView owns right-clicks. Preserve
+    // its native text commands alongside the same outline actions.
+    @objc(textView:menu:forEvent:atIndex:)
+    func editorMenu(_ editor: NSTextView, menu: NSMenu, event: NSEvent, index: Int) -> NSMenu {
+        guard !editor.hasMarkedText(), let result = branchMenu() else { return menu }
+        if !menu.items.isEmpty, let copy = menu.copy() as? NSMenu {
+            if let cut = copy.items.first(where: { $0.action == #selector(NSText.cut(_:)) }) {
+                cut.action = #selector(cutLocalNote(_:))
+                cut.target = self
+            }
+            let native = NSMenuItem(title: "文本编辑", action: nil, keyEquivalent: "")
+            native.submenu = copy
+            result.insertItem(.separator(), at: 0)
+            result.insertItem(native, at: 0)
+        }
+        return result
+    }
+
+    // Native menu Cut, Delete Word and accessibility edits can bypass
+    // doCommandBy. Reject only the first destructive change near a fold.
+    @objc(textView:shouldChangeTextInRange:replacementString:)
+    func allowEdit(_ editor: NSTextView, range: NSRange, replacement: String?) -> Bool {
+        guard !editor.hasMarkedText(), range.length > 0, replacement != nil else { return true }
+        return onDisclose?() != true
+    }
 
     override var intrinsicContentSize: NSSize {
         guard let cell = cell else { return super.intrinsicContentSize }
@@ -1766,6 +2185,9 @@ private final class OutlineTextField: NSTextField {
     }
 
     private static func outlineFields(in view: NSView) -> [OutlineTextField] {
+        // LazyVStack can retain a folded child's hidden field at its old frame.
+        // Such a field must never become a drag-selection endpoint.
+        guard !view.isHidden else { return [] }
         let current = (view as? OutlineTextField).map { [$0] } ?? []
         return current + view.subviews.flatMap(outlineFields)
     }
@@ -1853,13 +2275,15 @@ private final class OutlineTextField: NSTextField {
         DispatchQueue.main.async { [weak self] in
             guard let self = self,
                   self.pendingFocusRequest == request,
+                  !self.isHiddenOrHasHiddenAncestor,
                   let window = self.window,
                   window.makeFirstResponder(self) else { return }
             self.appliedFocusToken = request.token
             self.scrollToVisible(self.bounds)
             guard let editor = self.currentEditor() as? NSTextView else { return }
             let location = min(request.caretOffset, editor.string.utf16.count)
-            editor.setSelectedRange(NSRange(location: location, length: 0))
+            let length = min(request.selectionLength, editor.string.utf16.count - location)
+            editor.setSelectedRange(NSRange(location: location, length: length))
         }
     }
 
@@ -1870,6 +2294,7 @@ private final class OutlineTextField: NSTextField {
             onBeginEditing?()
             applyStrikethrough(strikethroughEnabled)
             installCrossRowPanRecognizer()
+            startBranchMonitor()
         }
         return accepted
     }
@@ -1880,9 +2305,11 @@ private final class OutlineTextField: NSTextField {
         onBeginEditing?()
         applyStrikethrough(strikethroughEnabled)
         installCrossRowPanRecognizer()
+        startBranchMonitor()
     }
 
     override func textDidEndEditing(_ notification: Notification) {
+        stopBranchMonitor()
         removeCrossRowPanRecognizer()
         onEndEditing?()
         OutlineCommandRouter.shared.didEndEditing(self)
@@ -1897,6 +2324,11 @@ private final class OutlineTextField: NSTextField {
     @objc func copyLocalNote(_ sender: Any?) {
         if onCopySelection?((currentEditor() as? NSTextView)?.selectedRange()) == true { return }
         (currentEditor() as? NSTextView)?.copy(sender)
+    }
+
+    @objc func cutLocalNote(_ sender: Any?) {
+        guard let editor = currentEditor() as? NSTextView, !editor.hasMarkedText() else { return }
+        if onCutSelection?(editor) != true { editor.cut(sender) }
     }
 
     @objc func pasteLocalNote(_ sender: Any?) {

@@ -77,7 +77,10 @@ final class StubTransport: HTTPTransporting {
 let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
 #if LOCAL_NOTE_DIRECT_TESTS
-let applicationTests = appTests()
+let applicationTests = appTests() + [
+    TestCase("Q01–Q05 quick capture lifecycle and isolated writes", body: runQuickCaptureTests),
+    TestCase("L01–L04 fold visibility and sibling branch moves", body: runOutlineBranchTests)
+] + journalAppTests() + journalWindowTests()
 #else
 let applicationTests: [TestCase] = []
 #endif
@@ -531,7 +534,7 @@ let tests: [TestCase] = [
         try expect(decoded.items.count == 2000, "all rows should round-trip")
         try expect(elapsed < 2, "2,000 rows should complete within smoke-test budget")
     }
-] + applicationTests
+] + applicationTests + dataArchiveTests() + journalCoreTests()
 
 extension Optional {
     func unwrap(_ message: String) throws -> Wrapped {
@@ -539,6 +542,13 @@ extension Optional {
         return value
     }
 }
+
+#if LOCAL_NOTE_DIRECT_TESTS
+// Native desktop interaction is opt-in, including when running the full regression suite.
+if let mode = CommandLine.arguments.dropFirst().first, mode.hasPrefix("--desktop-") {
+    runDesktopChecks(mode)
+}
+#endif
 
 let performanceOnly = CommandLine.arguments.contains("--performance")
 let background = CommandLine.arguments.contains("--background")

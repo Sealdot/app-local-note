@@ -2,6 +2,11 @@ import AppKit
 import SwiftUI
 import Carbon.HIToolbox
 
+extension Notification.Name {
+    static let journalFind = Notification.Name("LocalNote.find")
+    static let journalBack = Notification.Name("LocalNote.back")
+}
+
 enum LaunchPresentation {
     static func isInteractive(event: NSAppleEventDescriptor?, arguments: [String]) -> Bool {
         guard !arguments.contains("--background") else { return false }
@@ -23,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let popover = NSPopover()
     private var statusItem: NSStatusItem?
     private var backgroundLaunch = false
+    private var keyMonitor: Any?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         backgroundLaunch = !LaunchPresentation.isInteractive(
@@ -36,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.mainMenu = ApplicationMenu.make()
+        model.quickCapture.start()
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
@@ -70,16 +77,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidShow(_ notification: Notification) {
         model.markPopoverSeen()
+        if let old = keyMonitor { NSEvent.removeMonitor(old) }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self = self, let window = self.popover.contentViewController?.view.window,
+                  event.window === window, window.isKeyWindow, !self.model.quickCapture.recording,
+                  (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+            if event.modifierFlags.intersection([.command, .control, .option, .shift]) == [.command],
+               event.charactersIgnoringModifiers?.lowercased() == "f", self.model.journalPage == nil {
+                NotificationCenter.default.post(name: .journalFind, object: nil)
+                return nil
+            }
+            if event.keyCode == 53 {
+                if self.model.journalPage == .search, !self.model.journal.query.isEmpty {
+                    self.model.journal.query = ""
+                    self.model.journal.search(model: self.model)
+                    return nil
+                }
+                if self.model.journalPage != nil || self.model.returningTo != nil || self.model.secondaryPage {
+                    NotificationCenter.default.post(name: .journalBack, object: nil)
+                    return nil
+                }
+            }
+            return event
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !model.flushSave() else { return .terminateNow }
-        // Explain a blocked Quit without bringing a background app to the front.
-        if sender.isActive { showPopover() }
-        return .terminateCancel
+        guard !model.archiveSession.isBusy, !model.restoring else { return .terminateCancel }
+        guard model.flushSave() else {
+            if sender.isActive { showPopover() }
+            return .terminateCancel
+        }
+        if model.quickCapture.hasDraft || model.journal.inProgress {
+            guard sender.isActive else { return .terminateCancel }
+            let alert = NSAlert()
+            alert.messageText = "还有未完成的输入"
+            alert.informativeText = "未提交的快记、续做选择和未复制的周报修改只在本次运行中保留。"
+            alert.addButton(withTitle: "返回")
+            alert.addButton(withTitle: "放弃并退出")
+            if alert.runModal() != .alertSecondButtonReturn {
+                if model.quickCapture.hasDraft { model.quickCapture.show() } else { showPopover() }
+                return .terminateCancel
+            }
+        }
+        return .terminateNow
     }
 
     func popoverDidClose(_ notification: Notification) {
+        if let monitor = keyMonitor { NSEvent.removeMonitor(monitor); keyMonitor = nil }
+        OutlineCommandRouter.shared.outlineModel = nil
+        model.outlineSession = UUID()
+        model.closeJournal()
         model.discardSettingsDraft()
         model.endEditingSession()
     }
@@ -87,6 +135,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     @objc private func togglePopover(_ sender: Any?) {
         if popover.isShown {
             popover.performClose(sender)
+            // Closing by clicking the status item can leave an active accessory
+            // with no editor. Let AppKit select the next app, never reactivate a
+            // remembered process after the user has already switched elsewhere.
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, NSApp.isActive, !self.popover.isShown,
+                      !self.model.archiveSession.isBusy, !self.model.restoring,
+                      !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeKey }) else { return }
+                NSApp.hide(nil)
+            }
             return
         }
         showPopover()

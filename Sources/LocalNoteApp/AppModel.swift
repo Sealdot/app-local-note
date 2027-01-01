@@ -51,7 +51,7 @@ final class AppModel: ObservableObject {
     @Published private var enabled: Configuration?
     private var saved: Configuration
 
-    var isReadOnly: Bool { localState == .unreadable }
+    var isReadOnly: Bool { localState == .unreadable || writingBlocked }
     var needsSave: Bool { localState == .dirty || saveFailed }
     var saveFailed: Bool { localState == .saveFailed || localState == .damagedDuringEdit }
     var damagedDuringEdit: Bool { localState == .damagedDuringEdit }
@@ -73,7 +73,23 @@ final class AppModel: ObservableObject {
     @Published var notionPageID: String
     @Published var notionToken: String
 
-    private let dayStore: DayStoring
+    let dayStore: DayStoring
+    let journal = JournalSession()
+    let archiveSession = DataArchiveSession()
+    lazy var quickCapture = QuickCaptureController(model: self, defaults: defaults)
+    @Published var journalPage: JournalPage?
+    @Published var locatedID: UUID?
+    @Published var returningTo: JournalPage?
+    @Published var outlineSession = UUID()
+    @Published var archiveRecoveryError: String?
+    @Published private(set) var restoring = false
+    @Published var continuationNotice: String?
+    var outlineScrollAnchor: UUID?
+    var secondaryPage = false
+    private var activeWrites = Set<UUID>()
+    private var diskBaseline: DayDocument?
+    var archive: DataArchive { DataArchive(rootURL: dataDirectory) }
+    var writingBlocked: Bool { restoring || archiveRecoveryError != nil }
     private let snapshotStore: SyncSnapshotStore
     private let secretStore: SecretStoring
     private let notionClient: NotionClient
@@ -120,6 +136,11 @@ final class AppModel: ObservableObject {
         if let pageID = NotionPageID.normalize(storedPageID), !storedToken.isEmpty,
            defaults.string(forKey: Self.enabledPageKey) == pageID {
             enabled = Configuration(pageID: pageID, token: storedToken)
+        }
+        do { try archive.recoverIfNeeded() }
+        catch {
+            archiveRecoveryError = error.localizedDescription
+            disableSync()
         }
         load(dateKey: key)
         if monitorsNetwork { startNetworkMonitor() }
@@ -214,7 +235,7 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func undo() -> Bool {
-        guard let previous = undoStack.popLast() else { return false }
+        guard !isReadOnly, let previous = undoStack.popLast() else { return false }
         redoStack.append(document)
         restoreFromHistory(previous)
         return true
@@ -222,7 +243,7 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func redo() -> Bool {
-        guard let next = redoStack.popLast() else { return false }
+        guard !isReadOnly, let next = redoStack.popLast() else { return false }
         undoStack.append(document)
         restoreFromHistory(next)
         return true
@@ -318,6 +339,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    @discardableResult
+    func moveBranch(id: UUID, direction: Int) -> Bool {
+        var changed = false
+        mutate { changed = OutlineBranches.move(in: &$0, id: id, direction: direction) }
+        return changed
+    }
+
     var needsIntroduction: Bool { !defaults.bool(forKey: Self.seenKey) }
 
     func markPopoverSeen() {
@@ -384,7 +412,10 @@ final class AppModel: ObservableObject {
     }
 
     func navigate(to dateKey: String) {
-        guard DateKey.isValid(dateKey), dateKey != self.dateKey, flushSave() else { return }
+        guard !writingBlocked, DateKey.isValid(dateKey), dateKey != self.dateKey, flushSave() else { return }
+        returningTo = nil
+        locatedID = nil
+        outlineScrollAnchor = nil
         load(dateKey: dateKey)
     }
 
@@ -447,6 +478,7 @@ final class AppModel: ObservableObject {
 
     @discardableResult
     func saveSettings(enableSync: Bool = false) -> Bool {
+        guard !writingBlocked else { return false }
         let page = notionPageID.trimmingCharacters(in: .whitespacesAndNewlines)
         let token = notionToken.trimmingCharacters(in: .whitespacesAndNewlines)
         let pageID = NotionPageID.normalize(page) ?? ""
@@ -539,7 +571,12 @@ final class AppModel: ObservableObject {
         let snapshot = snapshotStore.load(dateKey: request.key)
         // A missing file can be recreated and saved offline before the first GET.
         // Only use a baseline that belongs to this exact local file, day and page.
-        let sameTarget = snapshot?.pageID == request.config.pageID && snapshot?.dateKey == request.key
+        let needsReview = archive.needsReview(dateKey: request.key)
+        if needsReview, request.resolution == nil, request.local != remote {
+            finishSync(state: .conflict)
+            return
+        }
+        let sameTarget = !needsReview && snapshot?.pageID == request.config.pageID && snapshot?.dateKey == request.key
         let sameFile = snapshot?.fileID == document.fileID
         let base = sameTarget && sameFile ? snapshot?.baseMarkdown ?? "" : ""
         let decision = request.resolution ?? SyncPlanner.decide(
@@ -572,8 +609,10 @@ final class AppModel: ObservableObject {
         case .pull:
             var pulled = MarkdownCodec.decode(remote, dateKey: request.key)
             pulled.fileID = document.fileID
+            pulled.rebuiltIdentities = true
             do {
                 try dayStore.save(pulled)
+                diskBaseline = pulled
                 document = pulled
                 localState = .saved
                 clearHistory()
@@ -584,10 +623,13 @@ final class AppModel: ObservableObject {
             }
         case .push:
             let updated = WorkLogMarkdown.replacingSection(in: page, dateKey: request.key, body: request.local)
+            activeWrites.insert(request.id)
             notionClient.replacePageMarkdown(pageID: request.config.pageID, token: request.config.token,
                                              markdown: updated) { [weak self] result in
                 DispatchQueue.main.async {
-                    guard let self = self, self.requestID == request.id else { return }
+                    guard let self = self else { return }
+                    self.activeWrites.remove(request.id)
+                    guard self.requestID == request.id else { return }
                     switch result {
                     case let .failure(error): self.finishSync(state: .error(error.description))
                     case .success: self.completeSync(request, markdown: request.local)
@@ -601,6 +643,9 @@ final class AppModel: ObservableObject {
         do {
             try snapshotStore.save(SyncSnapshot(dateKey: request.key, baseMarkdown: markdown,
                                                 pageID: request.config.pageID, fileID: document.fileID))
+            if archive.needsReview(dateKey: request.key) {
+                try archive.clearReview(dateKey: request.key)
+            }
             finishSync(state: MarkdownCodec.encode(document) == markdown ? .synced : .idle)
         } catch {
             finishSync(state: .error("同步快照保存失败，请检查本地空间"))
@@ -622,7 +667,9 @@ final class AppModel: ObservableObject {
         saveWorkItem = nil
         guard needsSave else { return true }
         do {
+            guard !writingBlocked else { return false }
             try dayStore.save(document)
+            diskBaseline = document
             localState = .saved
             return true
         } catch DayStoreError.corruptFile {
@@ -661,6 +708,7 @@ final class AppModel: ObservableObject {
         var updated = document
         mutation(&updated)
         guard updated != document else { return }
+        continuationNotice = nil
         undoStack.append(document)
         if undoStack.count > 100 { undoStack.removeFirst(undoStack.count - 100) }
         redoStack.removeAll()
@@ -671,6 +719,7 @@ final class AppModel: ObservableObject {
     }
 
     private func restoreFromHistory(_ restored: DayDocument) {
+        continuationNotice = nil
         document = restored
         documentRevision &+= 1
         scheduleSave()
@@ -702,11 +751,14 @@ final class AppModel: ObservableObject {
     private func load(dateKey: String) {
         invalidateSync()
         self.dateKey = dateKey
+        diskBaseline = nil
+        continuationNotice = nil
         documentRevision &+= 1
         activeEditingItemID = nil
         clearHistory()
         do {
             let existing = try dayStore.loadIfPresent(dateKey: dateKey)
+            diskBaseline = existing
             // A new identity survives the first save, navigation and restarts.
             document = existing ?? DayDocument(dateKey: dateKey, fileID: UUID())
             localState = existing == nil ? .missing : .saved
@@ -753,5 +805,123 @@ final class AppModel: ObservableObject {
             }
         }
         return result
+    }
+}
+
+extension AppModel {
+    var currentJournalDay: JournalDay {
+        switch localState {
+        case .unreadable: return .unreadable
+        case .missing: return .missing
+        case .dirty, .saveFailed, .damagedDuringEdit: return .draft(document)
+        case .saved: return .saved(document)
+        }
+    }
+
+    func journalDay(_ key: String) -> JournalDay {
+        key == dateKey ? currentJournalDay : JournalDay.read(key, using: dayStore)
+    }
+
+    var diskDay: JournalDay { diskBaseline.map(JournalDay.saved) ?? .missing }
+
+    func beginArchiveRestore() throws {
+        guard !writingBlocked, !syncInFlight, activeWrites.isEmpty, remoteState != .conflict else {
+            throw JournalError("请等待同步结束或处理冲突后再恢复。")
+        }
+        guard flushSave() else { throw JournalError("请先保留当前草稿并重试保存。") }
+        disableSync()
+        restoring = true
+    }
+
+    func finishArchiveRestore(changedDates: Set<String>, recoveryError: String?) {
+        archiveRecoveryError = recoveryError
+        restoring = false
+        guard recoveryError == nil, !changedDates.isEmpty else { return }
+        reloadAfterRecovery()
+    }
+
+    private func reloadAfterRecovery() {
+        journal.resetAfterRestore()
+        outlineSession = UUID()
+        outlineScrollAnchor = nil
+        locatedID = nil
+        returningTo = nil
+        load(dateKey: dateKey)
+    }
+
+    func retryArchiveRecovery() {
+        guard archiveRecoveryError != nil, !restoring else { return }
+        do {
+            try archive.recoverIfNeeded()
+            archiveRecoveryError = nil
+            reloadAfterRecovery()
+        } catch { archiveRecoveryError = error.localizedDescription }
+    }
+
+    func submitQuickCapture(id: UUID, text: String, kind: OutlineItemKind, dateKey: String) throws {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw JournalError("请输入内容。") }
+        guard kind == .text || kind == .checkbox else { throw JournalError("请选择待办或记录。") }
+        try appendToday([OutlineItem(id: id, kind: kind, text: clean)], target: dateKey,
+                        expected: nil, showToday: false)
+    }
+
+    /// All application mutations, including network callbacks, enter on the main queue.
+    /// Save a candidate before publishing it. A failed append never enters the undo stack.
+    func appendToday(_ items: [OutlineItem], target: String, expected: JournalDay?,
+                     showToday: Bool, now: Date = Date()) throws {
+        precondition(Thread.isMainThread)
+        guard target == DateKey.make(from: now), !items.isEmpty else {
+            throw JournalError("日期已变化，请核对今天后重试。")
+        }
+        guard !writingBlocked else { throw JournalError("正在恢复，请稍后再试。") }
+        let current = dateKey == target
+        guard !current || (remoteState != .conflict && !isReadOnly && !saveFailed) else {
+            throw JournalError("今天的记录暂时不可写，请先处理保存或同步问题。")
+        }
+        if !current && !flushSave() { throw JournalError("原日有未保存内容，请重试保存。") }
+        let disk = JournalDay.read(target, using: dayStore)
+        if disk == .unreadable { throw JournalError("今天的记录无法读取，原文件已保留。") }
+        let existing = current ? currentJournalDay : disk
+        if let expected = expected, !expected.sameOutline(as: existing) {
+            throw JournalError("今天的记录已变化，请重新核对。")
+        }
+        let ids = Set(items.map(\.id))
+        if let doc = disk.document, ids.isSubset(of: Set(doc.items.map(\.id))) {
+            // Retry of the same submission after a late acknowledgement.
+            if current, !needsSave { diskBaseline = doc; document = doc; localState = .saved }
+            return
+        }
+        if current && !disk.sameOutline(as: diskDay) {
+            throw JournalError("本机文件已变化，请重新读取后核对。")
+        }
+        var next = current ? document : (disk.document ?? DayDocument(dateKey: target, fileID: UUID()))
+        guard ids.count == items.count, ids.isDisjoint(with: next.items.map(\.id)) else {
+            throw JournalError("记录标识重复，请重新核对。")
+        }
+        let before = next
+        next.items.append(contentsOf: items)
+        next.updatedAt = now
+        do { try dayStore.save(next) }
+        catch { throw JournalError("保存失败，请检查空间与权限后重试。") }
+        guard current || showToday else { return }
+        if !current {
+            invalidateSync()
+            clearHistory()
+            dateKey = target
+            activeEditingItemID = nil
+            outlineScrollAnchor = nil
+        }
+        saveWorkItem?.cancel()
+        saveWorkItem = nil
+        undoStack.append(before)
+        if undoStack.count > 100 { undoStack.removeFirst() }
+        redoStack.removeAll()
+        document = next
+        documentRevision &+= 1
+        diskBaseline = next
+        localState = .saved
+        remoteState = syncEnabled ? .idle : .notConfigured
+        scheduleSync()
     }
 }

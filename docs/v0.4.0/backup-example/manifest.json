@@ -1,0 +1,50 @@
+{
+  "appVersion" : "0.4.0",
+  "createdAt" : "2026-12-21T01:15:00Z",
+  "dayCount" : 7,
+  "entries" : [
+    {
+      "byteCount" : 438,
+      "dateKey" : "2026-12-14",
+      "path" : "days/2026-12-14.json",
+      "sha256" : "23837d15de7b3906f9f1f645d1eeb2117e34abc0fe77dec0fbf6ee1a0fc9e52c"
+    },
+    {
+      "byteCount" : 447,
+      "dateKey" : "2026-12-15",
+      "path" : "days/2026-12-15.json",
+      "sha256" : "612eb0c31a007baac9f4d1e728b50a6eccf924f52d2e10f9b76a82bea56fbc1b"
+    },
+    {
+      "byteCount" : 444,
+      "dateKey" : "2026-12-16",
+      "path" : "days/2026-12-16.json",
+      "sha256" : "99c6de9eef0b55bef1604720c0fb9b6df13c301ce607d498f0d2a5b55c433fe9"
+    },
+    {
+      "byteCount" : 131,
+      "dateKey" : "2026-12-17",
+      "path" : "days/2026-12-17.json",
+      "sha256" : "975280adac349d340ba56cd4328d7d48312721ab64303b4f4fb5300108cbaee1"
+    },
+    {
+      "byteCount" : 1337,
+      "dateKey" : "2026-12-18",
+      "path" : "days/2026-12-18.json",
+      "sha256" : "2efa79d61c309e52fb2dd9df82408b212dc6ae912edaf7fd907a2cb6f83d4517"
+    },
+    {
+      "byteCount" : 143,
+      "dateKey" : "2026-12-19",
+      "path" : "days/2026-12-19.json",
+      "sha256" : "c69df9026f33ce24d79599bc3465d7f81134680cf871442b23dd350306bd3d7a"
+    },
+    {
+      "byteCount" : 2930,
+      "dateKey" : "2026-12-21",
+      "path" : "days/2026-12-21.json",
+      "sha256" : "a311211e644337f31510247d65349ab9cd2cd6d0303b5ee2c65e8f47c4024511"
+    }
+  ],
+  "formatVersion" : 1
+}
